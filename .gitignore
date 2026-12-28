@@ -1,0 +1,53 @@
+# Python environments and caches
+.venv*/
+venv/
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage*
+htmlcov/
+
+# Windows packaging and release assets
+/build/
+/dist/
+*.spec
+*.exe
+*.exe.sha256
+*.msi
+*.pdb
+
+# Local database, incomplete downloads, and exports
+*.db
+*.db-*
+*.sqlite*
+*.lock
+*.log
+*.part.*
+.pages/
+/downloads/
+/JMComic/
+/JM[0-9]*/
+*.zip
+*.pdf
+
+# Machine-local settings and credentials
+.env
+.env.*
+!.env.example
+cookies*.txt
+cookies*.json
+option.yml
+option.yaml
+*.pem
+*.key
+*.pfx
+
+# Editor and OS metadata
+.idea/
+.vscode/
+Thumbs.db
+Desktop.ini
+.DS_Store

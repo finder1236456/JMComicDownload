@@ -1,0 +1,35 @@
+QWidget { font-family: "Microsoft YaHei UI", "Microsoft YaHei", sans-serif; font-size: 14px; color: #1a2936; }
+QWidget#window { background: #f4f6f8; }
+QFrame#header, QFrame#sheet { background: #ffffff; }
+QFrame#header { border-bottom: 1px solid #dee5eb; }
+QFrame#sheet { border: 1px solid #dee5eb; border-radius: 14px; }
+QFrame#row { border-bottom: 1px solid #e7ecf0; }
+QFrame#row:hover { background: #f8fbfb; }
+QLabel#brand { font-size: 22px; font-weight: 750; }
+QLabel#h2 { font-size: 18px; font-weight: 700; }
+QLabel#bold { font-weight: 600; }
+QLabel#muted { font-size: 12px; color: #596c7c; }
+QLabel#note { font-size: 13px; color: #4e6373; }
+QLabel#local { background: #e3f6f1; border-radius: 12px; color: #096751; font-size: 12px; font-weight: 600; padding: 5px 12px; }
+QLabel#logo { background: #087a69; border-radius: 11px; }
+QPushButton { border: 1px solid #d6dfe6; border-radius: 7px; background: white; font-weight: 500; padding: 7px 12px; }
+QPushButton:hover { border-color: #80b9ae; background: #eff9f6; color: #076b5c; }
+QPushButton:pressed { background: #d6f0e9; }
+QPushButton:focus { border-color: #098471; }
+QPushButton#primary { background: #087a69; color: white; font-size: 15px; font-weight: 600; border: none; }
+QPushButton#primary:hover { background: #066554; }
+QPushButton#primary:pressed { background: #044e42; }
+QPushButton#tool, QPushButton#tab { border: none; padding: 5px 8px; background: transparent; color: #526574; font-size: 13px; }
+QPushButton#tool:hover, QPushButton#tab:hover { background: #edf4f5; color: #006858; }
+QPushButton#tab:checked { background: #def3ee; font-weight: 700; color: #066554; }
+QPushButton#format { text-align: left; padding: 9px 8px; }
+QPushButton#format:checked { border-color: #0d8a74; background: #eaf8f4; color: #066554; font-weight: 600; }
+QLineEdit, QPlainTextEdit { background: #fcfdfe; border: 1px solid #d6dfe6; border-radius: 8px; padding: 8px; selection-background-color: #087a69; }
+QLineEdit:focus, QPlainTextEdit:focus { border-color: #098471; background: white; }
+QScrollArea, QScrollArea > QWidget > QWidget { border: none; background: transparent; }
+QScrollBar:vertical { background: transparent; width: 8px; }
+QScrollBar::handle:vertical { background: #c7d4db; min-height: 25px; border-radius: 4px; }
+QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical { height: 0; }
+QProgressBar { background: #eaf0f3; border: none; border-radius: 3px; }
+QProgressBar::chunk { background: #0b907a; border-radius: 3px; }
+QToolTip { background: #152b36; color: white; border: none; padding: 6px; }
