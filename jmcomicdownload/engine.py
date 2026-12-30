@@ -1,4 +1,5 @@
-"""Local JM tasks. Only the GUI thread writes history. Workers send immutable updates."""
+"""Shared JM engine and the legacy 1.x single-threaded Center adapter."""
+
 from dataclasses import asdict, dataclass
 from datetime import datetime
 import json
@@ -9,13 +10,17 @@ import sqlite3
 from threading import Event, Thread
 from uuid import uuid4
 
-from PIL import Image
-
 from .exports import WRITERS, atomic_file
 
 FORMATS = {"images": "原始图片", "zip": "ZIP", "pdf": "PDF", "png": "长图 PNG"}
-STATES = {"queued": "等待中", "running": "进行中", "pausing": "暂停中",
-          "paused": "已暂停", "failed": "失败", "done": "已完成"}
+STATES = {
+    "queued": "等待中",
+    "running": "进行中",
+    "pausing": "暂停中",
+    "paused": "已暂停",
+    "failed": "失败",
+    "done": "已完成",
+}
 ACTIVE = {"queued", "running", "pausing"}
 
 
@@ -24,11 +29,16 @@ def parse_ids(text):
     for token in re.split(r"[\s,，、;；]+", text.strip()):
         if not token:
             continue
-        pattern = (r"https?://[^/?#]+/(?:[^/?#]+/)*album/([0-9]{1,15})(?:[/?#].*)?"
-                   if "://" in token else r"(?:jm)?([0-9]{1,15})")
+        pattern = (
+            r"https?://[^/?#]+/(?:[^/?#]+/)*album/([0-9]{1,15})(?:[/?#].*)?"
+            if "://" in token
+            else r"(?:jm)?([0-9]{1,15})"
+        )
         match = re.fullmatch(pattern, token, re.I)
         if not match or not int(match[1]):
-            raise ValueError(f"无法识别「{token[:60]}」，请输入作品编号或 /album/ 链接。")
+            raise ValueError(
+                f"无法识别「{token[:60]}」，请输入作品编号或 /album/ 链接。"
+            )
         ids[str(int(match[1]))] = None
     if not ids:
         raise ValueError("请先输入至少一个作品编号。")
@@ -56,6 +66,8 @@ class Paused(Exception):
 
 
 def valid_page(path):
+    from PIL import Image
+
     if not path.is_file():
         return False
     try:
@@ -68,15 +80,35 @@ def valid_page(path):
         return False
 
 
-def jm_client():
+def jm_client(retries=2, timeout=25):
     from jmcomic import JmOption
-    option = JmOption.construct({"log": False, "client": {"retry_times": 2}})
-    return option, option.build_jm_client(timeout=25)
+
+    option = JmOption.construct({"log": False, "client": {"retry_times": retries}})
+    return option, option.build_jm_client(timeout=timeout)
 
 
-def run_job(job, stop, report, factory=jm_client):
+def run_job(
+    job,
+    stop,
+    report,
+    factory=jm_client,
+    *,
+    slots=None,
+    workers=1,
+    received=None,
+    produced=None,
+    cover=None,
+    export_gate=None,
+):
+    from concurrent.futures import ThreadPoolExecutor, wait, FIRST_COMPLETED
+    from contextlib import nullcontext
+    from threading import local
+
+    thread_data = local()
+    cancelled = Event()
+
     def check():
-        if stop.is_set():
+        if stop.is_set() or cancelled.is_set():
             raise Paused
 
     check()
@@ -109,34 +141,87 @@ def run_job(job, stop, report, factory=jm_client):
         raise ValueError("没有找到可下载的图片")
     outputs = [fmt for fmt in job.formats if fmt in WRITERS]
     weight = 80 if outputs else 100
-    pages = []
+    pages = [path for _, path in items]
     report(count=0, total=total, percent=0, detail="检查已有图片")
-    for number, (image, path) in enumerate(items, 1):
-        check()
-        cached = valid_page(path)
-        if not cached:
-            report(detail=f"下载第 {number} 页")
+
+    def download(i):
+        image, path = items[i]
+        with slots or nullcontext():
+            check()
+            for parent in (root, source, path.parent, path):
+                if parent.is_symlink() or parent.is_junction():
+                    raise ValueError("检测到下载目录链接，请检查保存位置")
+            if valid_page(path):
+                return True
+            if not hasattr(thread_data, "pair"):
+                thread_data.pair = factory() if workers > 1 else (option, client)
+                if received:
+                    api = thread_data.pair[1]
+                    get = api.get_jm_image
+
+                    def observed(*args, **kwargs):
+                        response = get(*args, **kwargs)
+                        if response.is_success:
+                            received(len(response.content))
+                        return response
+
+                    api.get_jm_image = observed
+            opt, api = thread_data.pair
             path.parent.mkdir(parents=True, exist_ok=True)
             with atomic_file(path) as temp:
-                client.download_by_image_detail(
-                    image, str(temp), decode_image=option.decide_download_image_decode(image)
+                api.download_by_image_detail(
+                    image,
+                    str(temp),
+                    decode_image=opt.decide_download_image_decode(image),
                 )
                 if not valid_page(temp):
-                    raise ValueError(f"第 {number} 页文件损坏，请重试")
-        pages.append(path)
-        report(count=number, percent=min(99, weight * number // total),
-               detail="已校验本地图片" if cached else "下载图片")
+                    raise ValueError(f"第 {i + 1} 页文件损坏，请重试")
+            if produced:
+                produced(path)
+            return False
+
+    # Keep at most workers in flight, independent of the album length.
+    with ThreadPoolExecutor(max_workers=workers) as pool:
+        pending = {}
+        sent = completed = 0
+        try:
+            while completed < total:
+                check()
+                while sent < total and len(pending) < workers:
+                    pending[pool.submit(download, sent)] = sent
+                    sent += 1
+                for future in wait(pending, return_when=FIRST_COMPLETED).done:
+                    index = pending.pop(future)
+                    cached = future.result()
+                    if index == 0 and cover:
+                        cover(pages[0])
+                    completed += 1
+                    report(
+                        count=completed,
+                        percent=min(99, weight * completed // total),
+                        detail="已校验本地图片" if cached else "下载图片",
+                    )
+        finally:
+            cancelled.set()
+            for future in pending:
+                future.cancel()
+    cancelled.clear()
 
     for index, fmt in enumerate(outputs):
+
         def progress(i):
             check()
             percent = weight + int((100 - weight) * (index + i / total) / len(outputs))
             report(detail=f"导出 {FORMATS[fmt]}  {i + 1} / {total}", percent=percent)
 
         progress(0)
-        with atomic_file(root / f"JM{job.aid}.{fmt}") as temp:
+        target = root / f"JM{job.aid}.{fmt}"
+        with export_gate or nullcontext(), atomic_file(target) as temp:
+            check()
             WRITERS[fmt](temp, pages, progress)
             check()
+        if produced:
+            produced(target)
 
     # Never delete a whole directory. Remove only pages used for this successful export.
     if not original:
@@ -152,13 +237,17 @@ def run_job(job, stop, report, factory=jm_client):
 class Center:
     def __init__(self, database, runner=run_job):
         self.db = sqlite3.connect(database)
-        self.db.execute("CREATE TABLE IF NOT EXISTS tasks (id TEXT PRIMARY KEY, data TEXT NOT NULL)")
+        self.db.execute(
+            "CREATE TABLE IF NOT EXISTS tasks (id TEXT PRIMARY KEY, data TEXT NOT NULL)"
+        )
         self.jobs = {}
         self.runner = runner
         self.events = SimpleQueue()
         self.worker = None
         self.stop = Event()
-        for (data,) in self.db.execute("SELECT data FROM tasks ORDER BY rowid").fetchall():
+        for (data,) in self.db.execute(
+            "SELECT data FROM tasks ORDER BY rowid"
+        ).fetchall():
             job = Job(**json.loads(data))
             self.jobs[job.key] = job
             if job.state in ACTIVE:
@@ -167,9 +256,11 @@ class Center:
 
     def save(self, job):
         with self.db:
-            self.db.execute("INSERT INTO tasks VALUES (?, ?) ON CONFLICT(id) "
-                            "DO UPDATE SET data=excluded.data",
-                            (job.key, json.dumps(asdict(job), ensure_ascii=False)))
+            self.db.execute(
+                "INSERT INTO tasks VALUES (?, ?) ON CONFLICT(id) "
+                "DO UPDATE SET data=excluded.data",
+                (job.key, json.dumps(asdict(job), ensure_ascii=False)),
+            )
 
     def add(self, text, location, formats):
         ids = parse_ids(text)
@@ -180,8 +271,12 @@ class Center:
             raise ValueError("请选择完整的保存路径。")
         base = base.resolve()
         base.mkdir(parents=True, exist_ok=True)
-        pending = {j.aid for j in self.jobs.values()
-                   if j.state in ACTIVE | {"paused", "failed"} and Path(j.folder).parent == base}
+        pending = {
+            j.aid
+            for j in self.jobs.values()
+            if j.state in ACTIVE | {"paused", "failed"}
+            and Path(j.folder).parent == base
+        }
         added = []
         for aid in ids:
             if aid in pending:
@@ -196,8 +291,13 @@ class Center:
                 except FileExistsError:
                     suffix += 1
                     folder = base / f"JM{aid} ({suffix})"
-            job = Job(uuid4().hex, aid, str(folder), list(formats),
-                      datetime.now().strftime("%Y-%m-%d %H:%M"))
+            job = Job(
+                uuid4().hex,
+                aid,
+                str(folder),
+                list(formats),
+                datetime.now().strftime("%Y-%m-%d %H:%M"),
+            )
             self.save(job)
             self.jobs[job.key] = job
             added.append(job)

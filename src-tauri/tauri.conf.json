@@ -1,0 +1,20 @@
+{
+  "productName": "JMComicDownload",
+  "version": "2.0.0",
+  "identifier": "com.finder1236456.jmcomicdownload",
+  "build": {
+    "frontendDist": "../frontend/dist"
+  },
+  "app": {
+    "windows": [],
+    "security": {
+      "csp": "default-src 'self'; connect-src ipc: http://ipc.localhost; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; script-src 'self'; object-src 'none'; frame-src 'none'; base-uri 'none'"
+    }
+  },
+  "bundle": {
+    "active": false,
+    "icon": [
+      "icons/app.ico"
+    ]
+  }
+}

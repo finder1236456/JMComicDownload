@@ -1,0 +1,69 @@
+﻿param([long]$WindowHandle, [string]$Scenario)
+$ErrorActionPreference = 'Stop'
+Add-Type -AssemblyName UIAutomationClient
+Add-Type -AssemblyName UIAutomationTypes
+$window = [Windows.Automation.AutomationElement]::FromHandle([IntPtr]$WindowHandle)
+function Find-TaskControl([string]$label) {
+    $condition = New-Object Windows.Automation.PropertyCondition([Windows.Automation.AutomationElement]::NameProperty,$label)
+    for ($i=0; $i -lt 120; $i++) {
+        $control = $window.FindFirst([Windows.Automation.TreeScope]::Descendants,$condition)
+        if ($control -and $control.Current.IsEnabled) {return $control}
+        Start-Sleep -Milliseconds 100
+    }
+    $controls = $window.FindAll([Windows.Automation.TreeScope]::Descendants,[Windows.Automation.Condition]::TrueCondition)
+    throw "$label missing. Controls $($controls | ForEach-Object { $_.Current.Name })"
+}
+function Invoke-TaskButton([string]$label) {
+    $button = Find-TaskControl $label
+    $button.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
+    Start-Sleep -Milliseconds 180
+}
+function Confirm-RecordOnly {
+    $box=Find-TaskControl '同时删除本地文件'
+    $toggle=$box.GetCurrentPattern([Windows.Automation.TogglePattern]::Pattern)
+    if ($toggle.Current.ToggleState -ne [Windows.Automation.ToggleState]::Off) {throw 'Unexpected default'}
+    Invoke-TaskButton '仅删除记录'
+}
+if ($Scenario -eq 'Reconnect') {
+    Invoke-TaskButton '重新连接'
+    $null=Find-TaskControl '引擎就绪'
+    return
+}
+if ($Scenario -eq 'Dialogs') {
+    for ($i=0; $i -lt 30; $i++) {
+        Invoke-TaskButton '新建下载'
+        Invoke-TaskButton '取消'
+    }
+    return
+}
+if ($Scenario -eq 'Tray') {
+    Invoke-TaskButton '设置中心'
+    Invoke-TaskButton '系统与缓存'
+    $box=Find-TaskControl '关闭窗口时最小化到系统托盘'
+    $box.GetCurrentPattern([Windows.Automation.TogglePattern]::Pattern).Toggle()
+    Invoke-TaskButton '保存设置'
+    return
+}
+Invoke-TaskButton '详情'
+Invoke-TaskButton '删除'
+$box=Find-TaskControl '同时删除本地文件'
+$box.GetCurrentPattern([Windows.Automation.TogglePattern]::Pattern).Toggle()
+$null=Find-TaskControl '删除记录及本地文件'
+Invoke-TaskButton '取消'
+# Legacy rows lack v2 ownership. Confirming file deletion must retain the row.
+Invoke-TaskButton '详情'
+Invoke-TaskButton '删除'
+$box=Find-TaskControl '同时删除本地文件'
+if ($box.GetCurrentPattern([Windows.Automation.TogglePattern]::Pattern).Current.ToggleState -ne [Windows.Automation.ToggleState]::Off) {throw 'Unexpected selection'}
+$box.GetCurrentPattern([Windows.Automation.TogglePattern]::Pattern).Toggle()
+Invoke-TaskButton '删除记录及本地文件'
+$null=Find-TaskControl '已删除 0 项。以下记录已保留。下载 无法确认文件归属，已保留记录'
+Invoke-TaskButton '关闭'
+Invoke-TaskButton '详情'
+Invoke-TaskButton '删除'
+Confirm-RecordOnly
+$all=Find-TaskControl '选择本页'
+$all.GetCurrentPattern([Windows.Automation.TogglePattern]::Pattern).Toggle()
+Invoke-TaskButton '批量删除'
+Confirm-RecordOnly
+$null=Find-TaskControl '当前分类暂无任务'

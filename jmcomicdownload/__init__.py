@@ -1,3 +1,3 @@
 """JMComicDownload for Windows."""
 APP_NAME = "JMComicDownload"
-__version__ = "1.0.0"
+__version__ = "2.0.0"

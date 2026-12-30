@@ -1,17 +1,19 @@
-# JMComicDownload 1.0.0
+# JMComicDownload 2.0.0
 
 Windows x64 桌面下载工具。一次粘贴多个作品编号，选择保存位置，即可在本机排队下载、暂停续传和导出。支持原始图片、逐页 PNG 压缩包、PDF 和长图 PNG。
 
-**[下载 JMComicDownload.exe](https://github.com/finder1236456/JMComicDownload/releases/download/v1.0.0/JMComicDownload.exe)**　·　[查看 v1.0.0 发布说明](https://github.com/finder1236456/JMComicDownload/releases/tag/v1.0.0)
+**[下载 JMComicDownload.exe（Windows x64，43.15 MiB）](https://github.com/finder1236456/JMComicDownload/releases/download/v2.0.0/JMComicDownload.exe)**　·　[查看 v2.0.0 发布说明](https://github.com/finder1236456/JMComicDownload/releases/tag/v2.0.0)　·　[验收记录](docs/VALIDATION.md)
 
-本项目的下载功能依赖 **[hect0x7/JMComic-Crawler-Python](https://github.com/hect0x7/JMComic-Crawler-Python)**。1.0.0 使用 [jmcomic 2.7.17](https://github.com/hect0x7/JMComic-Crawler-Python/tree/v2.7.17) 获取作品信息、章节和页面。桌面界面、下载队列、历史记录和导出功能由 JMComicDownload 实现。
+从 [1.0.0](https://github.com/finder1236456/JMComicDownload/releases/tag/v1.0.0) 升级时，请先完全退出旧版。首次启动会在迁移前自动备份旧版历史库。详见[升级与回退说明](docs/BUILD.md#升级与回退)。
 
-![JMComicDownload 1.0.0 桌面窗口，使用本地示例数据展示队列和导出选项](docs/preview.png)
+本项目的下载功能依赖 **[hect0x7/JMComic-Crawler-Python](https://github.com/hect0x7/JMComic-Crawler-Python)**。2.0.0 继续使用 [jmcomic 2.7.17](https://github.com/hect0x7/JMComic-Crawler-Python/tree/v2.7.17) 获取作品信息、章节和页面。桌面界面、下载队列、历史记录和导出功能由 JMComicDownload 实现。
 
-## 开始使用
+![2.0.0 任务列表，使用离线演示数据](docs/queue-v2.png)
 
-1. 下载发布页中的 **JMComicDownload.exe**，双击打开。程序已包含运行环境，无需安装 Python 或运行 BAT。单文件启动时需要几秒钟解包。
-2. 在左侧粘贴作品编号、带 JM 前缀的编号或含 `/album/编号` 的链接。多条内容可用换行、空格、逗号或分号分隔。
+## 2.0.0 使用说明
+
+1. 双击单文件程序。初次打开时创建本地运行库，后续校验后复用。程序优先使用系统已有的 WebView2。若缺失，微软引导程序会在后台联网下载安装，完成后自动打开主窗口。首次补装期间请保持联网。
+2. 点击左侧「新建下载」或按 Ctrl + N，粘贴作品编号、带 JM 前缀的编号或含 `/album/编号` 的链接。多条内容可用换行、空格、逗号或分号分隔。
 3. 勾选一种或多种格式，点击 **浏览** 选择保存目录。默认使用系统下载文件夹下的 `JMComic`。
 4. 点击 **加入下载队列** 或按 **Ctrl + Enter**。右侧显示页数、进度和导出状态。点击文件夹图标即可查看结果。
 
@@ -32,17 +34,19 @@ ZIP 中的非 PNG 动图、PDF 和长图使用动图首帧。超长图片可能�
 
 ## 队列、续传和历史
 
-- **批量下载**按加入顺序执行，同一批编号自动去重。同一保存目录已有未完成任务时，可从原记录继续或重试。已完成作品再次下载会新建带序号的文件夹。
+- **批量下载**按加入顺序调度，默认并行下载两部作品，全局同时处理最多三张图片，同一批编号自动去重。同一保存目录已有未完成任务时，可从原记录继续或重试。已完成作品再次下载会新建带序号的文件夹。
 - **暂停与继续**以整张图片为单位。暂停会等待当前操作结束。重新打开程序后点击继续，程序会重新读取章节信息，跳过校验通过的本地页面，补下缺失或损坏的图片。
 - **失败重试**默认每次请求超时为 25 秒，失败最多自动重试两次。仍失败时可单独点击重试，也可在失败分类中全部重试。悬停在错误文字上可查看详情。
 - **导出进度**在选择打包或合成格式时预留最后 20%。中断的导出会重新生成。未选原始图片时，缓存保存在作品目录的 `.pages` 下，成功导出后清理本次使用的缓存。
-- **下载记录**可按编号、标题和状态筛选。移除记录会保留文件，但该记录无法再用于续传。
+- **下载记录**按编号、标题和状态筛选，每页 50 条。单项从右侧「详情」进入「删除」，多项勾选后点击「批量删除」。两处均默认只删记录，保留本地文件和断点。失去记录后无法通过该记录继续下载。
+- **同时删除本地文件**需要每次主动勾选。程序先核对归属清单和文件摘要，再逐个请求系统回收。1.0 旧记录缺少归属清单，勾选时会跳过并保留记录。遇到失败请核对提示，部分文件可能已移走，空文件夹会保留。
+- **设置中心**可调整目录、格式、并发数、重试次数、超时、外观和托盘。启用托盘后，关闭窗口会隐藏主界面，从托盘菜单选择「退出」才会停止程序。「关于」页可手动检查 GitHub 更新。
 
 为兼容旧版桌面下载中心，历史数据库仍位于 `%LOCALAPPDATA%\JMComicCenter\history.sqlite3`。升级前请关闭旧版，保留原下载目录。历史和下载文件不随仓库分发。
 
 ## 依赖与开发
 
-感谢 [hect0x7](https://github.com/hect0x7) 及上游贡献者。上游项目采用 MIT 许可，原文见 [jmcomic 许可声明](licenses/jmcomic-LICENSE.txt)。本项目独立维护，使用 PySide6 构建桌面窗口、Pillow 处理图片、ReportLab 生成 PDF。
+感谢 [hect0x7](https://github.com/hect0x7) 及上游贡献者。上游项目采用 MIT 许可，原文见 [jmcomic 许可声明](licenses/jmcomic-LICENSE.txt)。本项目独立维护，使用 Vue 3、Pinia、Element Plus、Lucide、Tauri 2 和 WebView2。独立 Python 后台通过标准输入输出通信，使用 Pillow 处理图片、ReportLab 生成 PDF。
 
 [构建和离线测试](docs/BUILD.md) · [提交问题](https://github.com/finder1236456/JMComicDownload/issues)
 

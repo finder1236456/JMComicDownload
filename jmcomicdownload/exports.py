@@ -1,19 +1,24 @@
 """Ordered exports. Only publish complete files, even after an interrupted run."""
+
 from contextlib import contextmanager
 from io import BytesIO
 from pathlib import Path
 from struct import pack
-from zipfile import ZipFile
 import zlib
-
-from PIL import Image
-from reportlab.pdfgen.canvas import Canvas
 
 
 @contextmanager
 def atomic_file(target: Path):
     # Keep the image suffix so the original JM client chooses the right encoder.
-    temp = target.with_name(f".{target.stem}.part{target.suffix}")
+    from tempfile import NamedTemporaryFile
+
+    with NamedTemporaryFile(
+        prefix=f".{target.stem}.",
+        suffix=f".part{target.suffix}",
+        dir=target.parent,
+        delete=False,
+    ) as handle:
+        temp = Path(handle.name)
     try:
         yield temp
         temp.replace(target)
@@ -22,6 +27,8 @@ def atomic_file(target: Path):
 
 
 def rgb_page(path):
+    from PIL import Image
+
     with Image.open(path) as src:
         if "A" in src.getbands() or "transparency" in src.info:
             rgba = src.convert("RGBA")
@@ -32,6 +39,9 @@ def rgb_page(path):
 
 
 def make_zip(target, pages, progress):
+    from PIL import Image
+    from zipfile import ZipFile
+
     with ZipFile(target, "w") as archive:
         for i, path in enumerate(pages):
             progress(i)
@@ -48,8 +58,11 @@ def make_zip(target, pages, progress):
 
 
 def make_pdf(target, pages, progress):
+    from PIL import Image
+    from reportlab.pdfgen.canvas import Canvas
+
     doc = Canvas(str(target), pageCompression=1)
-    doc.setTitle(target.stem.strip(".").removesuffix(".part"))
+    doc.setTitle(target.stem.strip(".").split(".")[0])
     for i, path in enumerate(pages):
         progress(i)
         # Pass a JPEG stream to ReportLab so page streams stay compact on large albums.
@@ -80,12 +93,14 @@ def chunk(out, kind, data):
 
 def make_png(target, pages, progress):
     """Stream RGB scanlines in a single PNG zlib stream, with no full-size canvas."""
+    from PIL import Image
+
     width = height = 0
     for path in pages:
         with Image.open(path) as src:
             width = max(width, src.width)
             height += src.height
-    if max(width, height) > 0x7fffffff:
+    if max(width, height) > 0x7FFFFFFF:
         raise ValueError("长图超出 PNG 尺寸上限")
     compressor = zlib.compressobj(3)
     with target.open("wb") as out:
@@ -99,9 +114,13 @@ def make_png(target, pages, progress):
                 right = b"\xff" * (3 * (margin - margin // 2))
                 stride = 3 * page.width
                 for y in range(0, page.height, 64):
-                    strip = page.crop((0, y, page.width, min(y + 64, page.height))).tobytes()
-                    rows = b"".join(left + strip[p:p+stride] + right
-                                    for p in range(0, len(strip), stride))
+                    strip = page.crop(
+                        (0, y, page.width, min(y + 64, page.height))
+                    ).tobytes()
+                    rows = b"".join(
+                        left + strip[p : p + stride] + right
+                        for p in range(0, len(strip), stride)
+                    )
                     data = compressor.compress(rows)
                     if data:
                         chunk(out, b"IDAT", data)

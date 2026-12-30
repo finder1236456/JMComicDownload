@@ -1,0 +1,179 @@
+"""Run the built frontend in Edge against a local in-memory Tauri contract double."""
+
+from pathlib import Path
+from urllib.parse import urlparse
+from playwright.sync_api import sync_playwright
+
+ROOT = Path(__file__).resolve().parents[1]
+DIST = ROOT / "frontend/dist"
+MOCK = r"""
+const prefs={path:'D:\\Books',formats:['images'],images:3,tasks:2,tray:false,timeout:25,retries:2,theme:'auto',last:null}
+let rows=['running','queued','paused','failed','done','done'].map((state,i)=>({
+ key:'key'+i,aid:String(111+i),state,formats:['images','zip'],folder:'D:\\Books\\JM'+(111+i),created:'2026-01-12 13:00',title:['山海之间','远洋','风起时','归途','晚霞','树影'][i],count:[12,0,9,7,24,24][i],total:i===1?null:24,percent:[40,null,30,23,100,100][i],attempts:1,detail:'',speedBps:state==='running'?1280000:null
+}))
+window.__TAURI_INTERNALS__={
+ metadata:{currentWindow:{label:'main'},currentWebview:{label:'main'}},transformCallback:()=>1,
+ invoke:async(cmd,{method,params}={})=>{
+ if(cmd==='benchmark')return false
+ if(cmd==='watch')return
+ if(cmd==='check_release')throw Error('offline test')
+ if(cmd==='choose_directory')return 'E:\\选择目录'
+ if(cmd==='clipboard_text')return 'JM0001,2'
+ if(cmd!=='query')throw Error(cmd)
+ if(method==='tasks.list'){
+  let items=rows.filter(r=>(['all','history'].includes(params.view)||r.state===params.view)&&('JM'+r.aid+r.title).includes(params.q))
+  return {items,total:items.length,page:0,counts:rows.reduce((c,r)=>{c[r.state]=(c[r.state]||0)+1;return c},{all:rows.length}),revision:1,issues:0,speedBps:rows.find(r=>r.state==='running')?.speedBps??null}
+ }
+ if(method==='tasks.add'){
+  window.added=params
+  return {added:['a','b'],skipped:[],errors:[]}
+ }
+ if(method==='preferences.get')return structuredClone(prefs)
+ if(method==='preferences.set')return structuredClone(Object.assign(prefs,JSON.parse(JSON.stringify(params))))
+ if(method==='cover.get')return null
+ if(method==='cache.info')return 0
+ if(method==='tasks.action'){
+  const {keys,op}=params
+  for(const row of rows.filter(t=>keys.includes(t.key)))row.state=op==='pause'?'paused':'queued'
+  return {ok:keys,processed:keys.length}
+ }
+ if(method==='deletion.preview'){
+  window.keys=params.keys
+  return {token:'selection',items:rows.filter(r=>keys.includes(r.key)).map(r=>({...r,files:1,sample:['one.png']}))}
+ }
+ if(method==='deletion.confirm'){
+  window.deleted=params.deleteFiles
+  rows=rows.filter(r=>!keys.includes(r.key))
+  return {ok:keys,errors:[]}
+ }
+ throw Error(method)
+ }}
+"""
+with sync_playwright() as pw:
+    browser = pw.chromium.launch(channel="msedge", headless=True)
+    for w, h, dpr in [
+        (1200, 800, 1),
+        (820, 560, 1.5),
+        (960, 650, 1.25),
+        (1536, 864, 2),
+        (1024, 640, 1.75),
+        (1920, 1080, 2),
+    ]:
+        page = browser.new_page(
+            viewport={"width": w, "height": h},
+            device_scale_factor=dpr,
+            color_scheme="light",
+        )
+        page.set_default_timeout(4500)
+        errors = []
+        page.on("pageerror", lambda e: errors.append(str(e)))
+
+        def route(req):
+            url = urlparse(req.request.url)
+            if url.hostname != "tauri.localhost":
+                errors.append(req.request.url)
+                return req.abort()
+            path = DIST / (url.path.strip("/") or "index.html")
+            if not path.resolve().is_relative_to(DIST) or not path.is_file():
+                return req.abort()
+            req.fulfill(path=path)
+
+        page.route("**/*", route)
+        page.add_init_script(MOCK)
+        page.goto("https://tauri.localhost/")
+
+        def screenshot(name):
+            page.screenshot(
+                path=str(ROOT / "build" / f"screen-{w}-{name}.png"), scale="css"
+            )
+
+        def check():
+            bad = page.evaluate(
+                """Array.from(document.querySelectorAll('main,aside,.bar,.grid,.ops,.dlgfoot,dialog[open],footer')).filter(e=>e.scrollWidth>e.clientWidth+2).map(e=>[e.tagName,e.className,e.scrollWidth-e.clientWidth])"""
+            )
+            assert not bad, bad
+            assert not errors, errors
+
+        def click(t):
+            page.get_by_role("button", name=t, exact=True).last.click()
+
+        try:
+            page.locator(".row").first.wait_for()
+            check()
+            screenshot("list")
+            page.keyboard.press("Control+f")
+            page.locator(".search input").fill("112")
+            page.wait_for_function("document.querySelectorAll('.row').length===1")
+            page.locator(".search input").fill("")
+            page.wait_for_function("document.querySelectorAll('.row').length===6")
+            page.emulate_media(color_scheme="dark")
+            page.wait_for_function(
+                "document.documentElement.classList.contains('dark')"
+            )
+            screenshot("dark")
+            page.emulate_media(color_scheme="light")
+            page.wait_for_function(
+                "!document.documentElement.classList.contains('dark')"
+            )
+            page.locator(".create").click()
+            click("粘贴")
+            page.wait_for_function("document.getElementById('ids').value==='JM0001,2'")
+            page.fill("#ids", "JM0001 1 2 invalid")
+            assert page.get_by_role("button", name="加入下载队列").is_disabled()
+            page.fill("#ids", "JM0001 1 2")
+            click("浏览")
+            page.locator("dialog[open] .formats input").nth(1).check()
+            check()
+            page.keyboard.press("Control+Enter")
+            page.wait_for_function("window.added?.formats.length===2")
+            assert page.evaluate("window.added.path") == "E:\\选择目录"
+            page.locator(".ops [title=暂停]").first.click()
+            page.locator(".ops [title=继续]").first.click()
+            page.locator(".ops [title=重试]").first.click()
+            page.locator(".ops .detailBtn").last.click()
+            click("删除")
+            page.locator("#deleteInfo").wait_for()
+            assert not page.locator(".deleteChoice input").is_checked()
+            if w in (960, 1024, 1920):
+                page.locator(".deleteChoice input").check()
+                click("删除记录及本地文件")
+                page.wait_for_function("window.deleted===true")
+            else:
+                click("仅删除记录")
+                page.wait_for_function("window.deleted===false")
+            page.locator(".head input").check()
+            click("批量删除")
+            page.locator(".deleteChoice input").check()
+            check()
+            screenshot("delete")
+            page.keyboard.press("Escape")
+            click("批量删除")
+            assert not page.locator(".deleteChoice input").is_checked()
+            if w in (960, 1024, 1920):
+                click("仅删除记录")
+                page.wait_for_function("window.deleted===false")
+            else:
+                page.locator(".deleteChoice input").check()
+                click("删除记录及本地文件")
+                page.wait_for_function("window.deleted===true")
+            page.get_by_title("设置中心").click()
+            page.locator("dialog[open] .two").wait_for()
+            screenshot("settings")
+            check()
+            click("关于")
+            click("检查更新")
+            page.get_by_text("检查失败", exact=False).wait_for()
+            click("系统与缓存")
+            page.locator("dialog[open] select").select_option("moon")
+            click("保存设置")
+            page.wait_for_function(
+                "document.documentElement.classList.contains('dark')"
+            )
+            check()
+            print(w, h, dpr, "OK")
+        except Exception:
+            print("JS errors", errors)
+            screenshot("error")
+            raise
+        page.close()
+    browser.close()
