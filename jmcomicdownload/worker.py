@@ -3,6 +3,8 @@
 import os
 import sys
 
+from . import __version__
+
 
 def main():
     # Reserve the protocol handle before importing third-party code.
@@ -59,7 +61,7 @@ def main():
                 method = req["method"]
                 if method == "media.init" and svc:
                     path = Path(req["params"]["path"])
-                    version = Path(sys.argv[1]) / "runtime" / "win-x64" / "2.0.0"
+                    version = Path(sys.argv[1]) / "runtime" / "win-x64" / __version__
                     if (
                         path.name != "Lib"
                         or path.parent.parent != version

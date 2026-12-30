@@ -134,7 +134,7 @@ pub async fn check_release() -> Result<Value, String> {
            .tls_config(TlsConfig::builder().provider(TlsProvider::NativeTls).root_certs(RootCerts::PlatformVerifier).build())
            .build().new_agent();
         let body=agent.get("https://api.github.com/repos/finder1236456/JMComicDownload/releases/latest")
-          .header("User-Agent","JMComicDownload/2.0.0").call().map_err(|e|e.to_string())?
+          .header("User-Agent",concat!("JMComicDownload/", env!("CARGO_PKG_VERSION"))).call().map_err(|e|e.to_string())?
           .body_mut().with_config().limit(1048576).read_to_vec().map_err(|e|e.to_string())?;
         let value:Value=serde_json::from_slice(&body).map_err(|e|e.to_string())?;
         let latest=semver::Version::parse(value["tag_name"].as_str().ok_or("无可用版本")?.trim_start_matches('v')).map_err(|e|e.to_string())?;

@@ -3,6 +3,7 @@ import { ref, onMounted, watch } from 'vue'
 import { invoke } from '@tauri-apps/api/core'
 import { X } from 'lucide-vue-next'
 import { ElInputNumber } from 'element-plus'
+import { version } from '../package.json'
 import 'element-plus/es/components/input-number/style/css'
 import 'element-plus/theme-chalk/dark/css-vars.css'
 import ChoiceFields from './ChoiceFields.vue'
@@ -95,7 +96,7 @@ function open(project: string) {
         </button>
       </div>
       <template v-if="tab === '关于'">
-        <h2>JMComicDownload 2.0.0</h2>
+        <h2>JMComicDownload {{ version }}</h2>
         <div class="line">
           <button class="link" @click="open('origin')">finder1236456 / JMComicDownload</button
           ><button class="outline" @click="check">检查更新</button>

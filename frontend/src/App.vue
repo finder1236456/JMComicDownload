@@ -9,6 +9,8 @@ import {
   Clock,
   LayoutGrid,
   Settings,
+  Eye,
+  EyeOff,
   Sun,
   Moon,
   Monitor,
@@ -71,7 +73,8 @@ const actions = {
   retry: { text: '重试', icon: RotateCw },
 }
 const create = ref<InstanceType<typeof NewTask>>()
-const panel = ref(false),
+const showCovers = ref(false),
+  panel = ref(false),
   detail = ref<Task>(),
   deleting = ref<string[]>([])
 const search = ref<HTMLInputElement>(),
@@ -172,6 +175,10 @@ onBeforeUnmount(() => {
   <header data-tauri-drag-region>
     <img class="mark" src="./brand.svg" alt="" /><strong data-tauri-drag-region>JMComicDownload</strong>
     <div class="fill" data-tauri-drag-region></div>
+    <button class="cover-toggle" :class="{ active: showCovers }" @click="showCovers = !showCovers">
+      <Eye v-if="showCovers" /><EyeOff v-else />
+      {{ showCovers ? '隐藏封面' : '显示封面' }}
+    </button>
     <button class="icon" title="切换主题" :disabled="!desk.ready" @click="theme">
       <component :is="{ auto: Monitor, sun: Sun, moon: Moon }[desk.prefs.theme]" />
     </button>
@@ -304,7 +311,7 @@ onBeforeUnmount(() => {
             v-model="desk.selected"
           />
           <div class="info">
-            <Cover :task="t" />
+            <Cover v-if="showCovers" :task="t" />
             <div class="fill">
               <button class="name cut" :title="t.title || '等待读取作品信息'" @click="detail = t">
                 {{ t.title || 'JM' + t.aid }}

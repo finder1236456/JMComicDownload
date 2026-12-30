@@ -9,6 +9,7 @@ import tempfile
 import shutil
 import time
 from pathlib import Path
+from PIL import Image
 from performance import ROOT, exe, psutil, user
 
 with tempfile.TemporaryDirectory(prefix="独立 桌面-", dir=ROOT / "build") as tmp:
@@ -22,6 +23,9 @@ with tempfile.TemporaryDirectory(prefix="独立 桌面-", dir=ROOT / "build") as
     files.mkdir()
     fixture = files / "保留.txt"
     fixture.write_bytes(b"preserve")
+    page = files / "原始图片" / "0001-test" / "00001.png"
+    page.parent.mkdir(parents=True)
+    Image.new("RGB", (80, 120), "teal").save(page)
     conn = sqlite3.connect(path)
     conn.execute("CREATE TABLE tasks(id TEXT PRIMARY KEY,data TEXT NOT NULL)")
     for i in range(3):
@@ -103,6 +107,19 @@ with tempfile.TemporaryDirectory(prefix="独立 桌面-", dir=ROOT / "build") as
             print(scenario, "OK", flush=True)
 
         assert user.SetWindowPos(c.c_void_p(hwnd), None, 0, 0, 820, 560, 0x16)
+        covers = db / "covers"
+        assert not list(covers.glob("*.jpg"))
+        interact("Covers")
+        for _ in range(200):
+            if len(list(covers.glob("*.jpg"))) == 3:
+                break
+            time.sleep(0.1)
+        else:
+            raise TimeoutError("Missing cover thumbnails")
+        interact("HideCovers")
+        for cover in covers.glob("*.jpg"):
+            with Image.open(cover) as img:
+                img.verify()
         interact("Delete")
         user.ShowWindow(c.c_void_p(hwnd), 3)
         assert user.IsZoomed(c.c_void_p(hwnd))

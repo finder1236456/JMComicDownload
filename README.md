@@ -1,16 +1,18 @@
-# JMComicDownload 2.0.0
+# JMComicDownload 2.0.1
 
 Windows x64 桌面下载工具。一次粘贴多个作品编号，选择保存位置，即可在本机排队下载、暂停续传和导出。支持原始图片、逐页 PNG 压缩包、PDF 和长图 PNG。
 
-**[下载 JMComicDownload.exe（Windows x64，43.15 MiB）](https://github.com/finder1236456/JMComicDownload/releases/download/v2.0.0/JMComicDownload.exe)**　·　[查看 v2.0.0 发布说明](https://github.com/finder1236456/JMComicDownload/releases/tag/v2.0.0)　·　[验收记录](docs/VALIDATION.md)
+**[下载 JMComicDownload.exe（Windows x64，43.15 MiB）](https://github.com/finder1236456/JMComicDownload/releases/download/v2.0.1/JMComicDownload.exe)**　·　[查看 v2.0.1 发布说明](https://github.com/finder1236456/JMComicDownload/releases/tag/v2.0.1)　·　[验收记录](docs/VALIDATION.md)
 
 从 [1.0.0](https://github.com/finder1236456/JMComicDownload/releases/tag/v1.0.0) 升级时，请先完全退出旧版。首次启动会在迁移前自动备份旧版历史库。详见[升级与回退说明](docs/BUILD.md#升级与回退)。
 
-本项目的下载功能依赖 **[hect0x7/JMComic-Crawler-Python](https://github.com/hect0x7/JMComic-Crawler-Python)**。2.0.0 继续使用 [jmcomic 2.7.17](https://github.com/hect0x7/JMComic-Crawler-Python/tree/v2.7.17) 获取作品信息、章节和页面。桌面界面、下载队列、历史记录和导出功能由 JMComicDownload 实现。
+本项目的下载功能依赖 **[hect0x7/JMComic-Crawler-Python](https://github.com/hect0x7/JMComic-Crawler-Python)**。2.0.1 继续使用 [jmcomic 2.7.17](https://github.com/hect0x7/JMComic-Crawler-Python/tree/v2.7.17) 获取作品信息、章节和页面。桌面界面、下载队列、历史记录和导出功能由 JMComicDownload 实现。
 
-![2.0.0 任务列表，使用离线演示数据](docs/queue-v2.png)
+![2.0.1 任务列表，使用离线演示数据](docs/queue-v2.0.1.png)
 
-## 2.0.0 使用说明
+## 2.0.1 使用说明
+
+**每次启动时默认隐藏封面。** 点击窗口右上角的「显示封面」，即可查看任务列表和下载历史中的封面。点击「隐藏封面」立即收起，列表停止请求封面。切换分类时会保留当前选择。此开关只控制显示，不影响下载、导出或本地封面缓存。
 
 1. 双击单文件程序。初次打开时创建本地运行库，后续校验后复用。程序优先使用系统已有的 WebView2。若缺失，微软引导程序会在后台联网下载安装，完成后自动打开主窗口。首次补装期间请保持联网。
 2. 点击左侧「新建下载」或按 Ctrl + N，粘贴作品编号、带 JM 前缀的编号或含 `/album/编号` 的链接。多条内容可用换行、空格、逗号或分号分隔。

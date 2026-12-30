@@ -11,6 +11,7 @@ from threading import BoundedSemaphore, Event, Lock, Thread
 from time import monotonic
 from uuid import uuid4
 
+from . import __version__
 from .engine import ACTIVE, FORMATS, Paused, parse_ids, run_job, jm_client
 from .repository import Store
 
@@ -459,7 +460,7 @@ class Service:
 
     def request(self, method, p):
         if method == "hello":
-            return {"v": 1, "version": "2.0.0"}
+            return {"v": 1, "version": __version__}
         if method == "tasks.list":
             return self.listing(p)
         if method == "tasks.preview":

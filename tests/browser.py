@@ -1,12 +1,15 @@
 """Run the built frontend in Edge against a local in-memory Tauri contract double."""
 
+import json
 from pathlib import Path
 from urllib.parse import urlparse
 from playwright.sync_api import sync_playwright
 
 ROOT = Path(__file__).resolve().parents[1]
 DIST = ROOT / "frontend/dist"
+VERSION = json.loads((ROOT / "frontend/package.json").read_text())["version"]
 MOCK = r"""
+window.coverRequests=[]
 const prefs={path:'D:\\Books',formats:['images'],images:3,tasks:2,tray:false,timeout:25,retries:2,theme:'auto',last:null}
 let rows=['running','queued','paused','failed','done','done'].map((state,i)=>({
  key:'key'+i,aid:String(111+i),state,formats:['images','zip'],folder:'D:\\Books\\JM'+(111+i),created:'2026-01-12 13:00',title:['山海之间','远洋','风起时','归途','晚霞','树影'][i],count:[12,0,9,7,24,24][i],total:i===1?null:24,percent:[40,null,30,23,100,100][i],attempts:1,detail:'',speedBps:state==='running'?1280000:null
@@ -30,7 +33,10 @@ window.__TAURI_INTERNALS__={
  }
  if(method==='preferences.get')return structuredClone(prefs)
  if(method==='preferences.set')return structuredClone(Object.assign(prefs,JSON.parse(JSON.stringify(params))))
- if(method==='cover.get')return null
+ if(method==='cover.get'){
+  window.coverRequests.push(params.key)
+  return 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw=='
+ }
  if(method==='cache.info')return 0
  if(method==='tasks.action'){
   const {keys,op}=params
@@ -89,7 +95,7 @@ with sync_playwright() as pw:
 
         def check():
             bad = page.evaluate(
-                """Array.from(document.querySelectorAll('main,aside,.bar,.grid,.ops,.dlgfoot,dialog[open],footer')).filter(e=>e.scrollWidth>e.clientWidth+2).map(e=>[e.tagName,e.className,e.scrollWidth-e.clientWidth])"""
+                """Array.from(document.querySelectorAll('header,main,aside,.bar,.grid,.ops,.dlgfoot,dialog[open],footer')).filter(e=>e.scrollWidth>e.clientWidth+2).map(e=>[e.tagName,e.className,e.scrollWidth-e.clientWidth])"""
             )
             assert not bad, bad
             assert not errors, errors
@@ -101,6 +107,27 @@ with sync_playwright() as pw:
             page.locator(".row").first.wait_for()
             check()
             screenshot("list")
+            assert not page.locator(".cover").count()
+            assert page.evaluate("window.coverRequests") == []
+            click("显示封面")
+            page.wait_for_function("document.querySelector('.row img.cover')?.naturalWidth === 1")
+            assert "key1" not in page.evaluate("window.coverRequests")
+            check()
+            page.get_by_title("下载历史").click()
+            page.locator(".path", has_text="2026-01-12").first.wait_for()
+            assert page.locator("img.cover").count() > 0
+            click("隐藏封面")
+            assert not page.locator(".cover").count()
+            requests = page.evaluate("window.coverRequests")
+            page.get_by_title("全部任务").click()
+            page.locator(".path", has_text="Books").first.wait_for()
+            assert page.evaluate("window.coverRequests") == requests
+            click("显示封面")
+            page.locator("img.cover").first.wait_for()
+            page.reload()
+            page.locator(".row").first.wait_for()
+            assert not page.locator(".cover").count()
+            assert page.evaluate("window.coverRequests") == []
             page.keyboard.press("Control+f")
             page.locator(".search input").fill("112")
             page.wait_for_function("document.querySelectorAll('.row').length===1")
@@ -161,6 +188,7 @@ with sync_playwright() as pw:
             screenshot("settings")
             check()
             click("关于")
+            page.get_by_role("heading", name=f"JMComicDownload {VERSION}", exact=True).wait_for()
             click("检查更新")
             page.get_by_text("检查失败", exact=False).wait_for()
             click("系统与缓存")

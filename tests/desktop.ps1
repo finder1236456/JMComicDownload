@@ -24,6 +24,17 @@ function Confirm-RecordOnly {
     if ($toggle.Current.ToggleState -ne [Windows.Automation.ToggleState]::Off) {throw 'Unexpected default'}
     Invoke-TaskButton '仅删除记录'
 }
+if ($Scenario -eq 'Covers') {
+    $null=Find-TaskControl '引擎就绪'
+    Invoke-TaskButton '显示封面'
+    $null=Find-TaskControl '隐藏封面'
+    return
+}
+if ($Scenario -eq 'HideCovers') {
+    Invoke-TaskButton '隐藏封面'
+    $null=Find-TaskControl '显示封面'
+    return
+}
 if ($Scenario -eq 'Reconnect') {
     Invoke-TaskButton '重新连接'
     $null=Find-TaskControl '引擎就绪'
