@@ -5,10 +5,23 @@ import io
 import json
 from pathlib import Path
 import struct
+import tomllib
 from zipfile import ZipFile
 
 ROOT = Path(__file__).resolve().parents[1]
 BUILD = ROOT / "build"
+frontend = ROOT / "frontend"
+tauri = ROOT / "src-tauri"
+version = json.loads((frontend / "package.json").read_bytes())["version"]
+lock = json.loads((frontend / "package-lock.json").read_bytes())
+assert lock["version"] == lock["packages"][""]["version"] == version
+assert json.loads((tauri / "tauri.conf.json").read_bytes())["version"] == version
+assert (
+    tomllib.loads((tauri / "Cargo.toml").read_text("utf-8"))["package"]["version"]
+    == version
+)
+packages = tomllib.loads((tauri / "Cargo.lock").read_text("utf-8"))["package"]
+assert [p["version"] for p in packages if p["name"] == "jmcomicdownload"] == [version]
 package = BUILD / "candidate/JMComicDownload.exe"
 manifest = json.loads((BUILD / "payload.json").read_text())
 with package.open("rb") as stream:
@@ -25,6 +38,11 @@ with package.open("rb") as stream:
     data = stream.read(manifest["size"])
     assert sha256(data).hexdigest() == manifest["digest"]
     with ZipFile(io.BytesIO(data)) as archive:
+        with ZipFile(io.BytesIO(archive.read("app.zip"))) as app:
+            init = app.read("jmcomicdownload/__init__.py")
+            assert init == (ROOT / "jmcomicdownload/__init__.py").read_bytes()
+            assert f'__version__ = "{version}"'.encode() in init.splitlines()
+            assert "jmcomicdownload/discovery.py" in app.namelist()
         assert len(archive.infolist()) == len(manifest["files"])
         for name, (size, digest) in manifest["files"].items():
             value = archive.read(name)
@@ -42,6 +60,7 @@ with package.open("rb") as stream:
     )
     print(
         "Windows x64 GUI",
+        version,
         base,
         "runtime bytes",
         len(data),

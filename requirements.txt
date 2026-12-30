@@ -1,5 +1,5 @@
 # Download engine from https://github.com/hect0x7/JMComic-Crawler-Python
-jmcomic==2.7.17
+jmcomic==2.7.19
 Pillow==13.0.0
 PySide6-Essentials==6.12.1
 reportlab==4.5.1

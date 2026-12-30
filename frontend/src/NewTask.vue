@@ -31,10 +31,19 @@ watch(
     if (!touched) defaults()
   },
 )
-function open() {
+let draft: string | undefined
+function open(ids?: string[]) {
   if (!touched) defaults()
+  if (ids) {
+    draft = text.value
+    text.value = ids.map((id) => 'JM' + id).join('\n')
+  }
   error.value = ''
   dialog.value?.showModal()
+}
+function restoreDraft() {
+  if (draft !== undefined) text.value = draft
+  draft = undefined
 }
 async function paste() {
   try {
@@ -68,7 +77,7 @@ async function submit() {
 defineExpose({ open })
 </script>
 <template>
-  <dialog ref="dialog" aria-label="新建下载" @keydown.ctrl.enter.prevent="submit">
+  <dialog ref="dialog" aria-label="新建下载" @close="restoreDraft" @keydown.ctrl.enter.prevent="submit">
     <div class="dlghead">
       <h2 class="fill">新建下载</h2>
       <button class="icon" title="关闭" @click="dialog?.close()"><X /></button>

@@ -13,9 +13,12 @@ def main():
     import json
     from pathlib import Path
     from queue import Empty, Queue
-    from threading import Thread
+    from threading import BoundedSemaphore, Lock, Thread
 
     pending = Queue(maxsize=64)
+    output_lock = Lock()
+    queries = BoundedSemaphore(4)
+    covers = BoundedSemaphore(4)
 
     def read():
         try:
@@ -35,9 +38,22 @@ def main():
         ).encode("utf-8")
         if len(payload) > 1048574:
             payload = json.dumps(
-                dict(v=1, id=data.get("id"), error="Response too large")
+                {"v": 1, "id": data.get("id"), "error": "Response too large"}
             ).encode()
-        output.write(payload + b"\n")
+        with output_lock:
+            output.write(payload + b"\n")
+
+    def discover(req, slots, timeout):
+        # Do not block SQLite, progress events or queue controls on network I/O.
+        try:
+            from .discovery import query
+
+            result = query(req["method"], req["params"], timeout)
+            send(id=req["id"], data=result)
+        except Exception:  # noqa: BLE001 - Never forward raw remote response bodies to the UI.
+            send(id=req["id"], error="获取发现内容失败，请检查网络后重试")
+        finally:
+            slots.release()
 
     Thread(target=read, daemon=True).start()
     svc = None
@@ -90,8 +106,19 @@ def main():
                     from jmcomicdownload.service import Service
 
                     svc = Service(Path(sys.argv[1]), req["params"]["downloads"])
+                if method.startswith("discover."):
+                    slots = covers if method == "discover.cover" else queries
+                    if not slots.acquire(blocking=False):
+                        send(id=req["id"], error="请求较多，请稍后重试")
+                        continue
+                    Thread(
+                        target=discover,
+                        args=(req, slots, svc.config["timeout"]),
+                        daemon=True,
+                    ).start()
+                    continue
                 send(id=req["id"], data=svc.request(method, req["params"]))
-            except Exception as exc:
+            except Exception as exc:  # noqa: BLE001 - Report request failures without stopping the worker.
                 send(id=req["id"], error=f"{type(exc).__name__} {exc}"[:1200])
     finally:
         if svc:

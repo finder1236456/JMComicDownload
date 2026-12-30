@@ -162,7 +162,10 @@ with tempfile.TemporaryDirectory(prefix="独立 桌面-", dir=ROOT / "build") as
         print("private MiB before and after 30 dialogs", before, memory(), flush=True)
         interact("Tray")
         user.PostMessageW(hwnd, 0x10, 0, 0)
-        time.sleep(0.8)
+        for _ in range(60):
+            if p.poll() is not None or not user.IsWindowVisible(hwnd):
+                break
+            time.sleep(0.05)
         assert p.poll() is None and not user.IsWindowVisible(hwnd)
         subprocess.run([program], cwd=tmp, env=env, check=True, timeout=10)
         for _ in range(60):

@@ -30,6 +30,7 @@ import {
   CircleCheck,
   CircleAlert,
   BookOpen,
+  Compass,
 } from 'lucide-vue-next'
 import {
   views,
@@ -47,6 +48,10 @@ import Cover from './Cover.vue'
 import NewTask from './NewTask.vue'
 const SettingsPanel = defineAsyncComponent(() => import('./SettingsPanel.vue'))
 const TaskDialog = defineAsyncComponent(() => import('./TaskDialog.vue'))
+const Discover = defineAsyncComponent(() => import('./Discover.vue'))
+const discovery = ref<InstanceType<typeof Discover>>()
+const exploring = ref(false)
+const visited = ref(false)
 const desk = useDesk(),
   win = getCurrentWindow()
 const navIcons = {
@@ -118,8 +123,13 @@ function theme() {
   })
 }
 function navigate(v: View, page = 0) {
+  exploring.value = false
   desk.navigate(v, page)
   if (list.value) list.value.scrollTop = 0
+}
+function explore() {
+  clearTimeout(debounce)
+  visited.value = exploring.value = true
 }
 function key(e: KeyboardEvent) {
   if (!e.ctrlKey || document.querySelector('dialog[open]')) return
@@ -129,6 +139,7 @@ function key(e: KeyboardEvent) {
   }
   if (e.key.toLowerCase() === 'f') {
     e.preventDefault()
+    if (exploring.value) return discovery.value?.focusSearch()
     desk.selected = []
     nextTick(() => search.value?.focus())
   }
@@ -193,12 +204,15 @@ onBeforeUnmount(() => {
         <Plus /><span>新建下载</span>
       </button>
       <div id="nav">
+        <button class="nav" title="发现" :class="{ active: exploring }" @click="explore">
+          <Compass /><span>发现</span>
+        </button>
         <template v-for="(label, v) in views" :key="v">
           <div class="rule" v-if="v === 'history'"></div>
           <button
             class="nav"
             :title="label"
-            :class="{ active: desk.filter.view === v }"
+            :class="{ active: !exploring && desk.filter.view === v }"
             @click="navigate(v)"
           >
             <component :is="navIcons[v]" /><span>{{ label }}</span
@@ -211,7 +225,15 @@ onBeforeUnmount(() => {
         <Settings /><span>设置中心</span>
       </button>
     </aside>
-    <main>
+    <Discover
+      v-if="visited"
+      v-show="exploring"
+      ref="discovery"
+      :active="exploring"
+      :show-covers="showCovers"
+      @download="create?.open($event)"
+    />
+    <main v-if="!exploring">
       <div class="bar" v-if="!desk.selected.length">
         <h1>{{ views[desk.filter.view] }}</h1>
         <div class="fill"></div>
@@ -365,7 +387,7 @@ onBeforeUnmount(() => {
     </div>
     <div class="fill"></div>
     <span v-if="desk.result.issues" class="bad">已隔离 {{ desk.result.issues }} 条异常记录</span>
-    <div class="pages">
+    <div class="pages" v-if="!exploring">
       <span>共 {{ desk.ready ? desk.result.total : '—' }} 项</span>
       <button
         class="icon"

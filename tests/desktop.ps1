@@ -52,8 +52,15 @@ if ($Scenario -eq 'Tray') {
     Invoke-TaskButton '设置中心'
     Invoke-TaskButton '系统与缓存'
     $box=Find-TaskControl '关闭窗口时最小化到系统托盘'
-    $box.GetCurrentPattern([Windows.Automation.TogglePattern]::Pattern).Toggle()
+    $toggle=$box.GetCurrentPattern([Windows.Automation.TogglePattern]::Pattern)
+    $before=$toggle.Current.ToggleState
+    $toggle.Toggle()
+    for ($i=0; $i -lt 50 -and $toggle.Current.ToggleState -eq $before; $i++) {
+        Start-Sleep -Milliseconds 100
+    }
+    if ($toggle.Current.ToggleState -eq $before) {throw 'Tray checkbox did not change'}
     Invoke-TaskButton '保存设置'
+    $null=Find-TaskControl '设置已保存'
     return
 }
 Invoke-TaskButton '详情'

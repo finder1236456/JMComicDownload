@@ -1,4 +1,4 @@
-# JMComicDownload 2.0.2 构建与维护
+# JMComicDownload 2.1.0 构建与维护
 
 ## 构建候选包
 
@@ -25,7 +25,7 @@ $env:CARGO_TARGET_DIR = "$PWD\build\target"
 
 - 原 PyInstaller onefile 需要在每次打开时展开 Python、Qt 和其他组件。2.0 由 Tauri 宿主直接打开本地 Vue 页面，后台线程并行准备独立 CPython。窗口不等待数据库或下载站点。图片、PDF、ZIP 写入器仅在需要时导入。
 - 单文件顺序为宿主、内嵌 Python 压缩包、微软联网引导程序（1,997,576 字节）、尾部偏移。已有 WebView2 时直接打开窗口。缺失时宿主在单实例锁内校验引导程序，写出后再次核对摘要，使用 `/silent /install` 隐藏运行并等待安装结束。引导程序从微软联网获取运行时。重新探测成功后自动打开主窗口，失败时提示原因。诊断模式 `--benchmark` 和 `--self-test` 不执行安装。
-- 根目录为 `%LOCALAPPDATA%\JMComicCenter`。运行库按 `runtime\win-x64\2.0.2\摘要.组名-序号` 隔离。core 只含基础解释器、标准库及应用，media 在第一次下载、导出或重建封面时准备。每组在使用前验文件集合、长度和 SHA-256，发现修改则另建一组。缓存位置直接写新文件，避开跨盘改名。新生成的运行库校验完成后才可用。
+- 根目录为 `%LOCALAPPDATA%\JMComicCenter`。运行库按 `runtime\win-x64\2.1.0\摘要.组名-序号` 隔离。core 只含基础解释器、标准库及应用，media 在第一次使用发现、下载、导出或重建封面时准备。每组在使用前验文件集合、长度和 SHA-256，发现修改则另建一组。缓存位置直接写新文件，避开跨盘改名。新生成的运行库校验完成后才可用。
 - Rust 限定 IPC 方法和输出目录授权，前端无法传递可执行命令。后台通过标准管道收发带版本、请求编号、操作名和参数的单行 JSON，写操作带 requestId，数据库保留最近 1000 个回执。消息上限为 1 MiB。桌面不启动 HTTP 服务。
 - center.lock 与旧版互斥。第二个实例通过当前配置目录对应的 Windows 事件唤醒主窗口。退出时先请求后台保存进度，再由 Job Object 兜底回收后台进程。
 
@@ -41,7 +41,7 @@ $env:CARGO_TARGET_DIR = "$PWD\build\target"
 
 ```powershell
 $py = ".\.venv\Scripts\python.exe"
-& $py -B -m unittest -v jmcomicdownload.test_center tests.test_service tests.test_protocol
+& $py -B -m unittest -v jmcomicdownload.test_center tests.test_service tests.test_protocol tests.test_discovery
 & $py -B tests/check_bundle.py
 cargo test --release --locked --manifest-path src-tauri/Cargo.toml
 & $py -B tests/browser.py

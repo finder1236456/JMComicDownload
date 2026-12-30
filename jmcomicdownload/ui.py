@@ -290,7 +290,7 @@ class Window(QWidget):
             self, APP_NAME,
             f"<b>{APP_NAME} {__version__}</b><p>本地下载与图片导出工具</p>"
             '<p>下载功能依赖 <a href="https://github.com/hect0x7/JMComic-Crawler-Python">'
-            'JMComic-Crawler-Python</a> 2.7.17，作者 hect0x7，采用 MIT 许可。</p>'
+            'JMComic-Crawler-Python</a> 2.7.19，作者 hect0x7，采用 MIT 许可。</p>'
             '<p><a href="https://github.com/finder1236456/JMComicDownload">项目主页</a></p>',
         )
 

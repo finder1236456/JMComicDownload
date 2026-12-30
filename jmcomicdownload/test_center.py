@@ -87,6 +87,16 @@ class OfflineTests(unittest.TestCase):
             self.assertEqual(png.getpixel((0, 0)), (255, 255, 255))
         self.assertEqual(self.calls, [1, 2, 3])
 
+    def test_duplicate_episode_sort(self):
+        self.client.get_album_detail = lambda aid: jm.JmAlbumDetail(
+            aid, "99999", "同序号章节", [("11", "1", "序"), ("12", "1", "上"), ("12", "1", "上")],
+            99, "", "", "", "", 0, [], [], [], [])
+        job = self.add(["images"])
+        wait_for(self.center, job, "done")
+        root = Path(job.folder) / "原始图片"
+        self.assertEqual(job.total, 3)
+        self.assertEqual(sorted(p.name for p in root.iterdir()), ["0001-11", "0002-12"])
+
     def test_zip_png_conversion(self):
         chapter = self.base / "0001-11"
         chapter.mkdir(parents=True)

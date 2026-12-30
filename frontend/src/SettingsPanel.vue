@@ -103,9 +103,9 @@ function open(project: string) {
         </div>
         <div class="note">
           <p>
-            下载由 hect0x7 的
+            发现和下载由 hect0x7 的
             <button class="link" @click="open('upstream')">JMComic-Crawler-Python</button>
-            2.7.17（MIT）提供。
+            2.7.19（MIT）提供。
           </p>
           <p>使用 Pillow 和 ReportLab 处理图片和生成 PDF。</p>
         </div>

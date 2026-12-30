@@ -59,6 +59,7 @@ def freeze():
         for mod in [
             "__init__",
             "worker",
+            "discovery",
             "service",
             "repository",
             "engine",

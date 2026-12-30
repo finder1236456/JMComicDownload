@@ -147,6 +147,7 @@ impl Worker {
         if method == "tasks.add"
             || (method == "tasks.action" && params["op"] != "pause")
             || method == "cover.get"
+            || method.starts_with("discover.")
             || method == "selftest"
             || (method == "deletion.confirm" && params["deleteFiles"] == true)
         {

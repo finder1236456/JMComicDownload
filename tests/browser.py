@@ -10,6 +10,8 @@ DIST = ROOT / "frontend/dist"
 VERSION = json.loads((ROOT / "frontend/package.json").read_text())["version"]
 MOCK = r"""
 window.coverRequests=[]
+window.discovery=[]
+window.batches=0
 const prefs={path:'D:\\Books',formats:['images'],images:3,tasks:2,tray:false,timeout:25,retries:2,theme:'auto',last:null}
 let rows=['running','queued','paused','failed','done','done'].map((state,i)=>({
  key:'key'+i,aid:String(111+i),state,formats:['images','zip'],folder:'D:\\Books\\JM'+(111+i),created:'2026-01-12 13:00',title:['山海之间','远洋','风起时','归途','晚霞','树影'][i],count:[12,0,9,7,24,24][i],total:i===1?null:24,percent:[40,null,30,23,100,100][i],attempts:1,detail:'',speedBps:state==='running'?1280000:null
@@ -23,6 +25,25 @@ window.__TAURI_INTERNALS__={
  if(cmd==='choose_directory')return 'E:\\选择目录'
  if(cmd==='clipboard_text')return 'JM0001,2'
  if(cmd!=='query')throw Error(cmd)
+ if(method.startsWith('discover.')){
+  window.discovery.push({method,...params})
+  if(method==='discover.tags')return ['旅行','风景','海洋']
+  if(method==='discover.categories')return [
+   {name:'同人',slug:'doujin',subs:[{name:'图集',slug:'CG'}]},
+   {name:'短篇',slug:'short',subs:[{name:'汉化',slug:'chinese'}]}
+  ]
+  if(method==='discover.cover')return 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw=='
+  if(method!=='discover.list')throw Error(method)
+  const {period,mode,tag,page,category,sub}=params
+  if(window.failNext){window.failNext=false;throw Error('模拟断网')}
+  if(mode==='rank' && period==='day')return {items:[],total:0,pages:1}
+  if(mode==='rank' && period==='month')await new Promise(resolve=>window.finishMonth=resolve)
+  const prefix=mode==='random'?'推荐'+(++window.batches):mode==='tag'?tag:mode==='category'?(category==='short'?'短篇':'同人')+(sub==='CG'?'图集':sub==='chinese'?'汉化':''):period
+  const items=['山海之间','远洋','风起时','归途','晚霞','树影','云上的城市','秋日来信'].map((title,i)=>({
+   title:prefix+' · '+title,author:'演示作者',aid:String(301+i),category:'短篇',position:(page-1)*8+i+1
+  }))
+  return {items,total:16,pages:2}
+ }
  if(method==='tasks.list'){
   let items=rows.filter(r=>(['all','history'].includes(params.view)||r.state===params.view)&&('JM'+r.aid+r.title).includes(params.q))
   return {items,total:items.length,page:0,counts:rows.reduce((c,r)=>{c[r.state]=(c[r.state]||0)+1;return c},{all:rows.length}),revision:1,issues:0,speedBps:rows.find(r=>r.state==='running')?.speedBps??null}
@@ -114,6 +135,71 @@ with sync_playwright() as pw:
             screenshot("list")
             assert not page.locator(".cover").count()
             assert page.evaluate("window.coverRequests") == []
+            assert page.evaluate("window.discovery") == []
+            page.locator(".create").click()
+            page.fill("#ids", "JM987")
+            click("取消")
+            page.get_by_title("发现", exact=True).click()
+            page.get_by_text("week · 山海之间").wait_for()
+            assert not page.locator(".cover").count()
+            assert page.evaluate("window.discovery.length") == 1
+            click("显示封面")
+            page.locator(".album img.cover").first.wait_for()
+            click("隐藏封面")
+            page.get_by_title("下一页", exact=True).click()
+            page.locator(".position", has_text="9").first.wait_for()
+            page.get_by_title("上一页", exact=True).click()
+            click("日排行")
+            page.get_by_text("该榜单暂无作品", exact=False).wait_for()
+            click("月排行")
+            page.wait_for_function("!!window.finishMonth")
+            click("总排行")
+            page.get_by_text("all · 山海之间").wait_for()
+            page.evaluate("window.finishMonth()")
+            page.wait_for_timeout(50)
+            assert page.get_by_text("all · 山海之间").is_visible()
+            click("分类排行")
+            page.get_by_label("副分类", exact=True).select_option("CG")
+            page.get_by_text("同人图集 · 山海之间").wait_for()
+            page.get_by_label("主分类", exact=True).select_option("short")
+            page.get_by_text("短篇 · 山海之间").wait_for()
+            assert page.get_by_label("副分类", exact=True).input_value() == ""
+            click("周排行")
+            page.get_by_label("副分类", exact=True).select_option("chinese")
+            page.get_by_text("短篇汉化 · 山海之间").wait_for()
+            check()
+            screenshot("discover")
+            page.keyboard.press("Control+f")
+            page.get_by_label("搜索标签").fill("旅")
+            assert page.locator(".tag-list button").count() == 1
+            page.locator(".tag-list button").click()
+            page.get_by_text("旅行 · 山海之间").wait_for()
+            click("返回热门标签")
+            page.get_by_label("搜索标签").fill("任意标签")
+            page.keyboard.press("Enter")
+            page.get_by_text("任意标签 · 山海之间").wait_for()
+            page.evaluate("window.failNext=true")
+            click("随机推荐")
+            page.get_by_text("模拟断网", exact=False).wait_for()
+            click("重试")
+            page.get_by_text("推荐1 · 山海之间").wait_for()
+            click("换一批")
+            page.get_by_text("推荐2 · 山海之间").wait_for()
+            click("下载 JM301")
+            assert page.input_value("#ids") == "JM301"
+            click("取消")
+            page.locator(".create").click()
+            assert page.input_value("#ids") == "JM987"
+            click("取消")
+            page.get_by_label("选择 JM301", exact=True).check()
+            page.get_by_label("选择 JM302", exact=True).check()
+            page.locator(".results-head .link").click()
+            assert page.input_value("#ids") == "JM301\nJM302"
+            click("加入下载队列")
+            page.wait_for_function("window.added?.text === 'JM301\\nJM302'")
+            page.get_by_title("全部任务", exact=True).click()
+            page.reload()
+            page.locator(".row").first.wait_for()
             click("显示封面")
             page.wait_for_function("document.querySelector('.row img.cover')?.naturalWidth === 1")
             assert "key1" not in page.evaluate("window.coverRequests")

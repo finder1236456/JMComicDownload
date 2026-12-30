@@ -70,7 +70,21 @@ export interface DeletePreview {
   })[]
   token: string
 }
+export interface Category {
+  name: string
+  slug: string
+  subs: { name: string; slug: string }[]
+}
+export interface DiscoverPage {
+  items: { aid: string; title: string; author: string; category: string; position: number }[]
+  total: number
+  pages: number
+}
 interface Methods {
+  'discover.tags': string[]
+  'discover.categories': Category[]
+  'discover.list': DiscoverPage
+  'discover.cover': string | null
   'tasks.list': Page
   'tasks.add': { added: string[]; skipped: string[]; errors: string[] }
   'tasks.action': { ok: string[]; processed: number }
