@@ -107,6 +107,7 @@ async fn query(
             | "tasks.action"
             | "tasks.preview"
             | "deletion.preview"
+            | "deletion.files"
             | "deletion.confirm"
             | "cover.get"
             | "preferences.get"

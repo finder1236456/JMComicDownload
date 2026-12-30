@@ -9,6 +9,7 @@ import tempfile
 import shutil
 import time
 from pathlib import Path
+from zipfile import ZipFile
 from PIL import Image
 from performance import ROOT, exe, psutil, user
 
@@ -21,21 +22,26 @@ with tempfile.TemporaryDirectory(prefix="独立 桌面-", dir=ROOT / "build") as
     path = db / "history.sqlite3"
     files = profile / "下载"
     files.mkdir()
-    fixture = files / "保留.txt"
-    fixture.write_bytes(b"preserve")
-    page = files / "原始图片" / "0001-test" / "00001.png"
-    page.parent.mkdir(parents=True)
-    Image.new("RGB", (80, 120), "teal").save(page)
     conn = sqlite3.connect(path)
     conn.execute("CREATE TABLE tasks(id TEXT PRIMARY KEY,data TEXT NOT NULL)")
     for i in range(3):
+        folder = files / f"JM{100 + i}"
+        page = folder / "原始图片" / "0001-11" / "00001.png"
+        page.parent.mkdir(parents=True)
+        Image.new("RGB", (80, 120), "teal").save(page)
+        if i == 2:
+            archive = folder / "JM102.zip"
+            with ZipFile(archive, "w") as book:
+                book.write(page, "0001-11/00001.png")
+            fixture = folder / "保留.txt"
+            fixture.write_bytes(b"preserve")
         task = dict(
             key=f"legacy{i}",
             aid=str(100 + i),
-            folder=str(files),
-            formats=["images"],
+            folder=str(folder),
+            formats=["zip"] if i == 2 else ["images"],
             created="2026",
-            state="paused",
+            state="done",
             title=f"测试书目{i}",
             count=1,
             total=3,
@@ -98,12 +104,17 @@ with tempfile.TemporaryDirectory(prefix="独立 桌面-", dir=ROOT / "build") as
         ]
 
         def interact(scenario):
-            subprocess.run(
+            result = subprocess.run(
                 command + [scenario],
-                check=True,
+                check=False,
+                capture_output=True,
                 timeout=75,
                 creationflags=subprocess.CREATE_NO_WINDOW,
             )
+            if result.returncode:
+                raise RuntimeError(
+                    (result.stdout + result.stderr).decode("utf-8", "replace")
+                )
             print(scenario, "OK", flush=True)
 
         assert user.SetWindowPos(c.c_void_p(hwnd), None, 0, 0, 820, 560, 0x16)
@@ -121,6 +132,9 @@ with tempfile.TemporaryDirectory(prefix="独立 桌面-", dir=ROOT / "build") as
             with Image.open(cover) as img:
                 img.verify()
         interact("Delete")
+        assert not archive.exists()
+        assert fixture.read_bytes() == b"preserve" and page.is_file()
+        assert (files / "JM101" / "原始图片" / "0001-11" / "00001.png").is_file()
         user.ShowWindow(c.c_void_p(hwnd), 3)
         assert user.IsZoomed(c.c_void_p(hwnd))
         user.ShowWindow(c.c_void_p(hwnd), 9)

@@ -1,5 +1,6 @@
 ﻿param([long]$WindowHandle, [string]$Scenario)
 $ErrorActionPreference = 'Stop'
+[Console]::OutputEncoding = [Text.Encoding]::UTF8
 Add-Type -AssemblyName UIAutomationClient
 Add-Type -AssemblyName UIAutomationTypes
 $window = [Windows.Automation.AutomationElement]::FromHandle([IntPtr]$WindowHandle)
@@ -59,17 +60,18 @@ Invoke-TaskButton '详情'
 Invoke-TaskButton '删除'
 $box=Find-TaskControl '同时删除本地文件'
 $box.GetCurrentPattern([Windows.Automation.TogglePattern]::Pattern).Toggle()
+$null=Find-TaskControl 'JM102.zip'
 $null=Find-TaskControl '删除记录及本地文件'
 Invoke-TaskButton '取消'
-# Legacy rows lack v2 ownership. Confirming file deletion must retain the row.
+# Reopening a preview must reset the single local-file choice.
 Invoke-TaskButton '详情'
 Invoke-TaskButton '删除'
 $box=Find-TaskControl '同时删除本地文件'
 if ($box.GetCurrentPattern([Windows.Automation.TogglePattern]::Pattern).Current.ToggleState -ne [Windows.Automation.ToggleState]::Off) {throw 'Unexpected selection'}
 $box.GetCurrentPattern([Windows.Automation.TogglePattern]::Pattern).Toggle()
+$null=Find-TaskControl 'JM102.zip'
 Invoke-TaskButton '删除记录及本地文件'
-$null=Find-TaskControl '已删除 0 项。以下记录已保留。下载 无法确认文件归属，已保留记录'
-Invoke-TaskButton '关闭'
+$null=Find-TaskControl '已删除 1 条记录及对应的本地文件'
 Invoke-TaskButton '详情'
 Invoke-TaskButton '删除'
 Confirm-RecordOnly

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, onMounted } from 'vue'
+import { computed, ref, onMounted } from 'vue'
 import { invoke } from '@tauri-apps/api/core'
 import { FolderOpen, Trash2, X } from 'lucide-vue-next'
 import {
@@ -21,11 +21,14 @@ const desk = useDesk(),
   preview = ref<DeletePreview>(),
   files = ref(false),
   loading = ref(false)
+const eligible = computed(
+  () => preview.value?.items.filter((item) => item.files !== null).length ?? 0,
+)
 const current = ref(props.task)
 const names = { pause: '暂停', resume: '继续', retry: '重试' }
-function act(task:Task) {
-  const op=control(task)
-  if(op) void desk.act(op,[task.key])
+function act(task: Task) {
+  const op = control(task)
+  if (op) void desk.act(op, [task.key])
   close()
 }
 function close() {
@@ -35,12 +38,37 @@ onMounted(() => {
   dialog.value!.showModal()
   if (props.keys.length) prepare(props.keys)
 })
-async function prepare(keys: string[]) {
+async function prepare(keys: string[], includeFiles = false) {
   loading.value = true
   error.value = ''
-  files.value = false
   try {
-    preview.value = await call('deletion.preview', { keys })
+    preview.value = await call('deletion.preview', { keys, includeFiles })
+    files.value = includeFiles
+  } catch (e) {
+    files.value = false
+    error.value = String(e)
+  } finally {
+    loading.value = false
+  }
+}
+function toggleFiles() {
+  if (files.value && preview.value) {
+    void prepare(
+      preview.value.items.map((item) => item.key),
+      true,
+    )
+  }
+}
+async function showMore(item: DeletePreview['items'][number]) {
+  if (!preview.value || loading.value) return
+  loading.value = true
+  try {
+    const names = await call('deletion.files', {
+      token: preview.value.token,
+      key: item.key,
+      offset: item.sample.length,
+    })
+    item.sample.push(...names)
   } catch (e) {
     error.value = String(e)
   } finally {
@@ -51,7 +79,10 @@ async function remove() {
   if (!preview.value || loading.value) return
   loading.value = true
   try {
-    const r = await write('deletion.confirm', { token: preview.value.token, deleteFiles: files.value })
+    const r = await write('deletion.confirm', {
+      token: preview.value.token,
+      deleteFiles: files.value,
+    })
     desk.selected = []
     await desk.reload()
     if (r.errors.length) {
@@ -96,35 +127,56 @@ async function folder() {
     </div>
     <div class="body">
       <template v-if="preview">
-        <p>确认后将停止所选任务。删除后无法通过原记录继续下载。</p>
+        <p>删除记录会停止对应任务，之后无法通过原记录继续下载。</p>
         <div class="deleteList">
           <div v-for="item in preview.items" :key="item.key" class="deleteItem">
             <div class="line">
-              <b>{{ item.title || 'JM' + item.aid }}</b
-              ><small>JM{{ item.aid }} · {{ states[item.state] }}</small>
+              <b>{{ item.title || 'JM' + item.aid }}</b><small
+                >JM{{ item.aid }} · {{ states[item.state] }}</small
+              >
             </div>
             <p>{{ item.folder }}</p>
-            <p class="files" v-if="files">
-              {{
-                item.files === null
-                  ? '归属不明，将跳过此项并保留记录'
-                  : item.files
-                    ? '共 ' + item.files + ' 个文件，含 ' + item.sample.join('、')
-                    : '暂无本地文件'
-              }}
-            </p>
+            <template v-if="files">
+              <p class="files" v-if="item.warning">{{ item.warning }}。将保留记录和文件。</p>
+              <template v-else-if="item.files">
+                <p>
+                  {{ item.legacy ? '旧版记录，按名称匹配到' : '将移入回收站' }}
+                  {{ item.files }} 个文件
+                </p>
+                <ul class="file-list">
+                  <li v-for="name in item.sample" :key="name">{{ name }}</li>
+                </ul>
+                <button
+                  v-if="item.sample.length < item.files"
+                  class="link"
+                  :disabled="loading"
+                  @click="showMore(item)"
+                >
+                  查看更多（已显示 {{ item.sample.length }} / {{ item.files }}）
+                </button>
+              </template>
+              <p v-else-if="item.files === 0">没有已登记的本地文件，仅删除记录。</p>
+            </template>
           </div>
         </div>
         <div>
           <label class="flex deleteChoice"
-            ><input type="checkbox" :disabled="loading" v-model="files" />同时删除本地文件</label
+            ><input
+              type="checkbox"
+              :disabled="loading"
+              v-model="files"
+              @change="toggleFiles"
+            />同时删除本地文件</label
           >
           <p class="hint" id="deleteInfo" :class="{ bad: files }">
             {{
               files
-                ? '仅处理已确认归属的图片、断点缓存和导出文件，请核对上方范围。'
+                ? '请核对上方清单。只回收列出的文件，保留其他文件和文件夹。'
                 : '保留本地文件，包括已下载的图片、导出文件和断点缓存。'
             }}
+          </p>
+          <p class="hint" v-if="files && !loading && eligible < preview.items.length">
+            将删除 {{ eligible }} 条记录，保留 {{ preview.items.length - eligible }} 条。
           </p>
         </div>
       </template>
@@ -132,7 +184,8 @@ async function folder() {
         <div>
           <h3>{{ task.title || '等待读取作品信息' }}</h3>
           <p class="hint">
-            JM{{ task.aid }}　{{ states[task.state] }}　{{ task.created }}　尝试 {{ task.attempts }} 次
+            JM{{ task.aid }}　{{ states[task.state] }}　{{ task.created }}　尝试
+            {{ task.attempts }} 次
           </p>
         </div>
         <div class="note">
@@ -151,7 +204,7 @@ async function folder() {
     </div>
     <div class="dlgfoot" v-if="preview">
       <button class="outline" :disabled="loading" @click="close">取消</button>
-      <button class="danger" :disabled="loading" @click="remove">
+      <button class="danger" :disabled="loading || (files && !eligible)" @click="remove">
         {{ files ? '删除记录及本地文件' : '仅删除记录' }}
       </button>
     </div>

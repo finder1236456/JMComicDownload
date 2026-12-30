@@ -176,7 +176,7 @@ impl Worker {
         }
         let timeout = if method == "shutdown" {
             2
-        } else if method == "hello" {
+        } else if matches!(method, "hello" | "deletion.preview" | "deletion.confirm") {
             180
         } else {
             30

@@ -45,8 +45,13 @@ window.__TAURI_INTERNALS__={
  }
  if(method==='deletion.preview'){
   window.keys=params.keys
-  return {token:'selection',items:rows.filter(r=>keys.includes(r.key)).map(r=>({...r,files:1,sample:['one.png']}))}
+  return {token:'selection',items:rows.filter(r=>keys.includes(r.key)).map(r=>({
+   ...r,legacy:r.key==='key5' && params.includeFiles,warning:'',
+   files:params.includeFiles?(r.key==='key0'?6:1):null,
+   sample:params.includeFiles?(r.key==='key0'?['1.png','2.png','3.png','4.png','5.png']:['JM'+r.aid+'.zip']):[]
+  }))}
  }
+ if(method==='deletion.files' && params.token==='selection' && params.key==='key0' && params.offset===5)return ['6.png']
  if(method==='deletion.confirm'){
   window.deleted=params.deleteFiles
   rows=rows.filter(r=>!keys.includes(r.key))
@@ -161,8 +166,17 @@ with sync_playwright() as pw:
             click("删除")
             page.locator("#deleteInfo").wait_for()
             assert not page.locator(".deleteChoice input").is_checked()
+            local = page.locator(".deleteChoice input")
+            remove = page.get_by_role("button", name="删除记录及本地文件")
+            local.check()
+            page.get_by_text("JM116.zip", exact=True).wait_for()
+            assert page.locator('dialog[open] input[type="checkbox"]').count() == 1
+            assert remove.is_enabled()
+            screenshot("legacy")
+            local.uncheck()
+            assert not page.locator(".file-list").count()
             if w in (960, 1024, 1920):
-                page.locator(".deleteChoice input").check()
+                local.check()
                 click("删除记录及本地文件")
                 page.wait_for_function("window.deleted===true")
             else:
@@ -171,6 +185,8 @@ with sync_playwright() as pw:
             page.locator(".head input").check()
             click("批量删除")
             page.locator(".deleteChoice input").check()
+            page.locator(".deleteItem .link").click()
+            page.get_by_text("6.png", exact=True).wait_for()
             check()
             screenshot("delete")
             page.keyboard.press("Escape")

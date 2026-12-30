@@ -1023,6 +1023,15 @@ select {
 .deleteItem .files {
   color: var(--bad);
 }
+.file-list {
+  list-style: none;
+  margin: 6px 0;
+  padding: 6px 10px;
+  background: var(--paper);
+  border-radius: 5px;
+  font-size: 13px;
+  line-height: 1.7;
+}
 .deleteChoice {
   cursor: pointer;
   font-weight: 600;

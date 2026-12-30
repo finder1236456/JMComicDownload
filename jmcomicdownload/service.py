@@ -1,7 +1,7 @@
 """Single SQLite writer. Worker threads send immutable updates through events."""
 
 from collections import deque
-from dataclasses import replace
+from dataclasses import dataclass, replace
 from functools import partial
 import json
 from pathlib import Path
@@ -39,6 +39,48 @@ def plain(path):
     return all(not (p.is_symlink() or p.is_junction()) for p in (path, *path.parents))
 
 
+def legacy_paths(job):
+    """Match only paths that the 1.x writer could produce for this job."""
+    base = Path(job.folder)
+    if not re.fullmatch(rf"JM{job.aid}(?: \([1-9][0-9]*\))?", base.name):
+        raise ValueError("目录名与作品编号不符")
+    for fmt in ("zip", "pdf", "png"):
+        if fmt in job.formats:
+            yield base / f"JM{job.aid}.{fmt}"
+
+    original = "images" in job.formats
+    if not original and job.state == "done":
+        return  # Successful exports already removed their temporary pages.
+    source = base / ("原始图片" if original else ".pages")
+    if not plain(source) or not source.is_dir():
+        return
+    for chapter in sorted(source.iterdir()):
+        match = re.fullmatch(r"([0-9]{4,})-[0-9]+", chapter.name)
+        if not match or not int(match[1]) or f"{int(match[1]):04d}" != match[1]:
+            continue
+        if not plain(chapter) or not chapter.is_dir():
+            continue
+        for page in sorted(chapter.iterdir()):
+            if re.fullmatch(r"[0-9]{5,}\.(?:jpe?g|webp|png|gif|avif|bmp)", page.name):
+                number = int(page.stem)
+                if (
+                    number
+                    and page.stem == f"{number:05d}"
+                    and (not job.total or number <= job.total)
+                ):
+                    yield page
+
+
+@dataclass
+class DeletePlan:
+    attempts: int
+    state: str
+    folder: str
+    paths: dict[Path, str] | None = None
+    legacy: bool = False
+    warning: str = ""
+
+
 def recycle(path):
     """Require the shell's undo facility. No recursive removal or unlink fallback."""
     import ctypes as c
@@ -62,17 +104,15 @@ def recycle(path):
     if c.windll.kernel32.GetDriveTypeW(str(path.anchor)) != 3:
         raise ValueError("仅支持本地固定磁盘上的文件")
 
-    class BinInfo(c.Structure):
-        _pack_ = 1
-        _fields_ = [("size", w.DWORD), ("bytes", c.c_longlong), ("items", c.c_longlong)]
-
-    info = BinInfo()
-    info.size = c.sizeof(info)
-    if c.windll.shell32.SHQueryRecycleBinW(str(path.anchor), c.byref(info)) != 0:
-        raise OSError("回收站不可用")
-    op = FileOp(
-        None, 3, str(path) + "\0", None, 0x40 | 0x400 | 0x4 | 0x10, False, None, None
-    )
+    # SHQueryRecycleBin counts the entire bin; it cannot predict this file's fate.
+    # Ask the shell to warn if it would have to permanently delete the file.
+    if not path.is_absolute() or any(ch in str(path) for ch in "*?"):
+        raise ValueError("无法安全回收此路径")
+    allow_undo, want_nuke_warning = 0x40, 0x4000
+    no_recursion, no_connected_elements = 0x1000, 0x2000
+    flags = allow_undo | want_nuke_warning | no_recursion | no_connected_elements
+    flags |= 0x400 | 0x4 | 0x10  # No error UI, silent progress, no duplicate confirmation.
+    op = FileOp(None, 3, str(path) + "\0", None, flags, False, None, None)
     if c.windll.shell32.SHFileOperationW(c.byref(op)) or op.aborted or path.exists():
         raise OSError("无法移入回收站")
 
@@ -84,6 +124,7 @@ def thumbnail(source, dest):
         with Image.open(source) as im:
             im.thumbnail((144, 192))
             from .exports import atomic_file
+
             if not plain(dest):
                 return
             with atomic_file(dest) as temp:
@@ -313,34 +354,48 @@ class Service:
             raise ValueError("请选择 1 至 500 项")
         return list(dict.fromkeys(keys))
 
-    def files(self, key):
-        job = self.store.get(key)
+    def file_plan(self, job):
         base = Path(job.folder)
         (owned,) = self.db.execute(
-            "SELECT owned FROM idx_v2 WHERE id=?", (key,)
+            "SELECT owned FROM idx_v2 WHERE id=?", (job.key,)
         ).fetchone()
+        if ".." in base.parts or not plain(base):
+            raise ValueError("目录包含链接或异常路径")
+        if owned:
+            candidates = (
+                (base / name, sig)
+                for name, sig in self.db.execute(
+                    "SELECT path,signature FROM files_v2 WHERE id=? ORDER BY path",
+                    (job.key,),
+                )
+            )
+        else:
+            candidates = ((path, None) for path in legacy_paths(job))
         paths = {}
-        if not owned or not plain(base):
-            return None
-        for name, sig in self.db.execute(
-            "SELECT path,signature FROM files_v2 WHERE id=?", (key,)
-        ):
-            dest = base / name
-            if not dest.is_relative_to(base) or ".." in dest.parts or not plain(dest):
-                return None
-            if dest.exists():
-                if not dest.is_file():
-                    return None
-                paths[dest] = sig
-        return paths
+        for path, sig in candidates:
+            if not path.is_relative_to(base) or ".." in path.parts or not plain(path):
+                raise ValueError("文件包含链接或异常路径")
+            if not path.exists():
+                continue
+            if not path.is_file() or path.stat().st_nlink != 1:
+                raise ValueError(f"无法安全回收 {path.name}")
+            paths[path] = sig if owned else signature(path)
+        if not owned and not paths:
+            raise ValueError("未找到符合旧版命名规则的文件")
+        return paths, not owned
 
     def deletion_preview(self, p):
         items = []
         snapshot = {}
         for key in self.targets(p):
             j = self.store.get(key)
-            paths = self.files(key)
-            snapshot[key] = (j.attempts, j.state, j.folder, paths)
+            plan = DeletePlan(j.attempts, j.state, j.folder)
+            if p.get("includeFiles", True):
+                try:
+                    plan.paths, plan.legacy = self.file_plan(j)
+                except (OSError, ValueError) as exc:
+                    plan.warning = str(exc)
+            snapshot[key] = plan
             items.append(
                 dict(
                     key=key,
@@ -348,10 +403,12 @@ class Service:
                     folder=j.folder,
                     title=j.title,
                     state=j.state,
-                    files=len(paths) if paths is not None else None,
+                    files=len(plan.paths) if plan.paths is not None else None,
+                    legacy=plan.legacy,
+                    warning=plan.warning,
                     sample=[
                         str(path.relative_to(j.folder))
-                        for path in list(paths or {})[:5]
+                        for path in list(plan.paths or {})[:5]
                     ],
                 )
             )
@@ -359,23 +416,42 @@ class Service:
         self.preview = (token, monotonic() + 180, snapshot)
         return dict(token=token, items=items)
 
-    def delete(self, p):
+    def delete_snapshot(self, p):
         if (
             not self.preview
             or p["token"] != self.preview[0]
             or monotonic() > self.preview[1]
         ):
             raise ValueError("确认已失效，请重新打开")
-        snapshot = self.preview[2]
+        return self.preview[2]
+
+    def deletion_files(self, p):
+        plan = self.delete_snapshot(p).get(p["key"])
+        offset = p["offset"]
+        if not plan or not plan.paths or type(offset) is not int or offset < 0:
+            raise ValueError("无效的文件清单请求")
+        return [
+            str(path.relative_to(plan.folder))
+            for path in list(plan.paths)[offset : offset + 50]
+        ]
+
+    def delete(self, p):
+        snapshot = self.delete_snapshot(p)
         self.preview = None
         remove = p.get("deleteFiles", False)
         if type(remove) is not bool:
             raise ValueError("删除范围无效")
-        self.deleting = set(snapshot)
         errors = []
         ok = []
+        for key, plan in snapshot.items():
+            if remove and plan.paths is None:
+                errors.append(
+                    f"{Path(plan.folder).name} {plan.warning or '请先查看文件清单'}"
+                )
+            else:
+                self.deleting.add(key)
         try:
-            for key in snapshot:
+            for key in self.deleting:
                 if key in self.running:
                     self.running[key][0].set()
             deadline = monotonic() + 8
@@ -383,30 +459,34 @@ class Service:
                 for k in list(self.deleting.intersection(self.running)):
                     self.running[k][1].join(0.03)
                 self.tick()
-            for key, (attempts, state, folder, files) in snapshot.items():
+            for key, plan in snapshot.items():
+                if key not in self.deleting:
+                    continue
                 try:
                     job = self.store.get(key)
                     if (
                         key in self.running
-                        or job.attempts != attempts
-                        or job.folder != folder
-                        or (state not in ACTIVE and job.state != state)
+                        or job.attempts != plan.attempts
+                        or job.folder != plan.folder
+                        or (plan.state not in ACTIVE and job.state != plan.state)
                     ):
                         raise ValueError("任务状态变化，请重新确认")
                     if remove:
-                        if files is None:
-                            raise ValueError("无法确认文件归属，已保留记录")
-                        if self.files(key) != files:
+                        files, legacy = self.file_plan(job)
+                        if files != plan.paths or legacy != plan.legacy:
                             raise ValueError("文件范围变化，请重新确认")
-                        for path, sig in files.items():
-                            if signature(path) != sig:
-                                raise ValueError(f"文件已变化 {path.name}")
+                        if (
+                            not legacy
+                        ):  # Legacy signatures were recomputed by file_plan.
+                            for path, sig in files.items():
+                                if signature(path) != sig:
+                                    raise ValueError(f"文件已变化 {path.name}")
                         for path in files:
                             self.trash(path)
                     self.store.remove(key)
                     ok.append(key)
                 except (ValueError, OSError) as error:
-                    errors.append(f"{Path(folder).name} {error}")
+                    errors.append(f"{Path(plan.folder).name} {error}")
         finally:
             self.deleting.clear()
         self.revision += 1
@@ -473,6 +553,8 @@ class Service:
             return self.cover(p["key"], method == "cover.cached")
         if method == "deletion.preview":
             return self.deletion_preview(p)
+        if method == "deletion.files":
+            return self.deletion_files(p)
         if method in ("cache.clear", "cache.info"):
             files = [
                 f

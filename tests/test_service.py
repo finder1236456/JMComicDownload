@@ -341,7 +341,7 @@ class DesktopTests(unittest.TestCase):
                 "deletion.confirm", token=token, deleteFiles=True, requestId="replay"
             ),
         )
-        self.assertEqual(len(svc.files(key)), 3)
+        self.assertEqual(len(svc.file_plan(svc.store.get(key))[0]), 3)
         with self.assertRaises(ValueError):
             self.request(
                 "deletion.confirm", token=token, deleteFiles=False, requestId="replay"
@@ -427,12 +427,130 @@ class DesktopTests(unittest.TestCase):
         db.close()
         svc = self.start()
         info = self.request("deletion.preview", keys=[a, b])
-        self.assertIsNone(info["items"][0]["files"])
+        self.assertTrue(info["items"][0]["legacy"])
+        self.assertEqual(info["items"][0]["files"], 3)
         result = self.request("deletion.confirm", token=info["token"], deleteFiles=True)
-        self.assertEqual(result["ok"], [b])
-        self.assertEqual(len(result["errors"]), 1)
-        self.assertEqual(len(list(path.rglob("*.png"))), 3)
-        self.assertEqual(svc.store.get(a).key, a)
+        self.assertEqual(result["ok"], [a, b])
+        self.assertFalse(result["errors"])
+        self.assertFalse(list(path.rglob("*.png")))
+        self.assertEqual(svc.listing({})["total"], 0)
+
+    def legacy_job(self, formats, state="done", name="JM314159"):
+        folder = self.downloads / name
+        folder.mkdir(parents=True)
+        job = Job(
+            "legacy", "314159", str(folder), formats, "2026", state=state, total=60
+        )
+        with sqlite3.connect(self.root / "history.sqlite3") as db:
+            db.execute("CREATE TABLE tasks(id TEXT PRIMARY KEY,data TEXT NOT NULL)")
+            db.execute(
+                "INSERT INTO tasks VALUES(?,?)", (job.key, json.dumps(vars(job)))
+            )
+        db.close()
+        self.start()
+        return folder
+
+    def test_legacy_zip_requires_fresh_confirmation(self):
+        folder = self.legacy_job(["zip"])
+        target = folder / "JM314159.zip"
+        target.write_bytes(b"download")
+        others = [
+            "JM314159.pdf",
+            "JM314159.png",
+            "JM314159-copy.zip",
+            "JM123.zip",
+            "notes.txt",
+        ]
+        for name in others:
+            (folder / name).write_bytes(b"keep")
+        info = self.request("deletion.preview", keys=["legacy"], includeFiles=False)
+        self.assertEqual(info["items"][0]["sample"], [])
+        result = self.request("deletion.confirm", token=info["token"], deleteFiles=True)
+        self.assertFalse(result["ok"])
+        self.assertTrue(target.exists())
+        info = self.request("deletion.preview", keys=["legacy"])
+        self.assertEqual(info["items"][0]["sample"], [target.name])
+        result = self.request(
+            "deletion.confirm",
+            token=info["token"],
+            deleteFiles=True,
+        )
+        self.assertEqual(result["ok"], ["legacy"])
+        self.assertEqual(sorted(p.name for p in folder.iterdir()), sorted(others))
+
+    def test_legacy_file_list_and_replacement(self):
+        folder = self.legacy_job(["images", "pdf", "png"], name="JM314159 (2)")
+        chapter = folder / "原始图片" / "0001-100"
+        chapter.mkdir(parents=True)
+        for i in range(1, 61):
+            (chapter / f"{i:05d}.webp").write_bytes(b"old")
+        for fmt in ("pdf", "png"):
+            (folder / f"JM314159.{fmt}").write_bytes(b"original")
+        for name in ("00000.png", "00061.png", "other.jpg", "00001.png.bak"):
+            (chapter / name).write_bytes(b"keep")
+        info = self.request("deletion.preview", keys=["legacy"])
+        item = info["items"][0]
+        self.assertEqual(item["files"], 62)
+        self.assertEqual(len(item["sample"]), 5)
+        names = item["sample"]
+        for offset in (5, 55):
+            names += self.request(
+                "deletion.files", token=info["token"], key="legacy", offset=offset
+            )
+        self.assertEqual(len(set(names)), 62)
+        self.assertIn("JM314159.pdf", names)
+        self.assertIn("JM314159.png", names)
+        (chapter / "00060.webp").write_bytes(b"new")
+        result = self.request(
+            "deletion.confirm",
+            token=info["token"],
+            deleteFiles=True,
+        )
+        self.assertTrue(result["errors"])
+        self.assertTrue(all((folder / name).exists() for name in names))
+        self.assertEqual(self.svc.store.get("legacy").state, "done")
+        with self.assertRaises(ValueError):
+            self.request("deletion.files", token=info["token"], key="legacy", offset=0)
+
+    def test_legacy_no_match_and_hardlink(self):
+        folder = self.legacy_job(["zip"])
+        unrelated = folder / "my.zip"
+        unrelated.write_bytes(b"mine")
+        for linked in (False, True):
+            if linked:
+                (folder / "JM314159.zip").hardlink_to(unrelated)
+            info = self.request("deletion.preview", keys=["legacy"])
+            self.assertIsNone(info["items"][0]["files"])
+            self.assertTrue(info["items"][0]["warning"])
+            result = self.request(
+                "deletion.confirm",
+                token=info["token"],
+                deleteFiles=True,
+            )
+            self.assertFalse(result["ok"])
+            self.assertEqual(unrelated.read_bytes(), b"mine")
+        info = self.request("deletion.preview", keys=["legacy"], includeFiles=False)
+        self.assertEqual(
+            self.request("deletion.confirm", token=info["token"])["ok"], ["legacy"]
+        )
+        self.assertTrue((folder / "JM314159.zip").exists())
+
+    def test_legacy_cache_changed_scope(self):
+        folder = self.legacy_job(["zip"], state="paused")
+        chapter = folder / ".pages" / "0001-123"
+        chapter.mkdir(parents=True)
+        page = chapter / "00001.jpg"
+        page.write_bytes(b"one")
+        info = self.request("deletion.preview", keys=["legacy"])
+        self.assertEqual(info["items"][0]["sample"], [str(page.relative_to(folder))])
+        (chapter / "00002.png").write_bytes(b"two")
+        result = self.request(
+            "deletion.confirm",
+            token=info["token"],
+            deleteFiles=True,
+        )
+        self.assertFalse(result["ok"])
+        self.assertTrue(page.exists())
 
     def test_animated_zip(self):
         from PIL import Image

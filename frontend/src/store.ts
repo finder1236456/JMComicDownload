@@ -64,6 +64,8 @@ interface Page {
 export interface DeletePreview {
   items: (Pick<Task, 'key' | 'title' | 'aid' | 'state' | 'folder'> & {
     files: number | null
+    legacy: boolean
+    warning: string
     sample: string[]
   })[]
   token: string
@@ -75,6 +77,7 @@ interface Methods {
   'preferences.get': Prefs
   'preferences.set': Prefs
   'deletion.preview': DeletePreview
+  'deletion.files': string[]
   'deletion.confirm': { ok: string[]; errors: string[] }
   'cover.get': string | null
   'cache.info': number
